@@ -32,10 +32,26 @@ def test_status_line_must_match_exactly(sandbox, status_line):
     assert_no_browser(sandbox)
 
 
-def test_exact_status_line_passes(sandbox):
+@pytest.mark.parametrize("status_line", ["- 상태: 승인", " - 상태: 승인"])  # 한 칸 들여쓰기는 기존 양식처럼 허용
+def test_exact_status_line_passes(sandbox, status_line):
     post = sandbox.draft()
-    _write(sandbox, "- 상태: 승인   ")  # 줄 끝 공백만은 보이지 않으므로 허용
+    _write(sandbox, status_line)
     assert sandbox.approve(post)["status"] == "saved"
+
+
+@pytest.mark.parametrize("status_line", ["- 상태: 승인 ", "- 상태: 승인	"])
+def test_trailing_space_status_line_refused(sandbox, status_line):
+    post = sandbox.draft()
+    _write(sandbox, status_line)
+    assert_refused(sandbox.approve(post), "상태")
+    assert_no_browser(sandbox)
+
+
+def test_empty_approval_file_refused(sandbox):
+    post = sandbox.draft()
+    (sandbox.blog / "승인" / "paper-map.md").write_text("", encoding="utf-8")
+    assert_refused(sandbox.approve(post), "상태")
+    assert_no_browser(sandbox)
 
 
 @pytest.mark.parametrize("fname", ["PAPER-MAP.MD", "Paper-Map.md", "paper-map.MD", "paper-map.markdown"])
@@ -49,6 +65,7 @@ def test_approval_file_name_must_match_exactly(sandbox, fname):
 def test_approve_missing_post_is_not_server_error(sandbox):
     response = sandbox.client.post("/post/nothere123/approve", data={"mode": "draft"})
     assert response.status_code == 302
+    assert response.headers["Location"] in ("/", "http://localhost/")
 
 
 def test_approve_flash_does_not_promise_chrome(sandbox):

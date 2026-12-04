@@ -378,7 +378,7 @@ def parse_approval(name):
     f = folder / fname
     text = visible_text(f.read_text("utf-8"))
     raw = parse_fields(text)
-    status_lines = [l.strip() for l in text.splitlines() if re.match(r"^\s*-\s*상태\s*[:：]", l)]
+    status_lines = [l.lstrip(" 	") for l in text.splitlines() if re.match(r"^\s*-\s*상태\s*[:：]", l)]  # 앞 들여쓰기만 허용, 줄 끝 공백도 거부
     if len(status_lines) != 1:
         raw["상태"] = "상태 칸이 하나가 아님"
     elif status_lines[0] != APPROVED_LINE:
