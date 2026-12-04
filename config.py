@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+VERSION = "1.6"
 BASE = Path(__file__).resolve().parent
 load_dotenv(BASE / ".env", override=True)
 

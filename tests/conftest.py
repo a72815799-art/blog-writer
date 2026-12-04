@@ -35,6 +35,8 @@ class FakeNaver:
     def __init__(self, publisher, monkeypatch):
         self.opened = self.saved = self.publish_clicked = self.published = 0
         self.save_available = True
+        self.logged_in = True  # v1.6 로그인 대기(_wait_login)가 쿠키를 본다
+        self.login_pages = 0
         self.html = []
         self.titles = []
         self.publisher = publisher
@@ -53,9 +55,14 @@ class FakeNaver:
     def open_browser(self, playwright):
         assert playwright is self
         self.opened += 1
-        return SimpleNamespace(pages=[self.page], close=lambda: None)
+        return SimpleNamespace(pages=[self.page], close=lambda: None, cookies=self.cookies)
+
+    def cookies(self):
+        return [{"name": "NID_AUT", "value": "fake"}] if self.logged_in else []
 
     def goto(self, url, **kwargs):
+        if "nidlogin" in url:
+            self.login_pages += 1
         self.page.url = url
 
     def type_text(self, text, **kwargs):

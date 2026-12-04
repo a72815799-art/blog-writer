@@ -13,7 +13,8 @@ app = Flask(__name__)
 app.secret_key = "local-only"
 TOPICS_FILE = DATA / "topics.json"
 publish_lock = threading.Lock()
-state = {"topics_busy": False}
+state = {"topics_busy": False, "naver_busy": False, "naver_msg": "", "naver_result": None}
+DIAG_SHOT = DATA / "naver_check.png"
 
 
 def bg(fn, *a):
@@ -118,6 +119,26 @@ def job_publish(pid, mode):
             store.save(post)
 
 
+def job_naver(kind):
+    """네이버 로그인·연결 테스트. 부르는 쪽(naver 라우트)이 publish_lock을 잡아 두고, 여기서 끝날 때 푼다.
+    발행·임시저장과 같은 잠금을 써서 크롬(같은 로그인 폴더)이 한 번에 하나만 열린다."""
+    say = lambda m: state.update(naver_msg=m)
+    try:
+        import publisher
+        if kind == "login":
+            ok = publisher.login(log=say)
+            state["naver_msg"] = "네이버 로그인 완료 ✅" if ok else "로그인이 확인되지 않았습니다. 다시 시도해 주세요."
+        else:
+            DIAG_SHOT.unlink(missing_ok=True)  # 이전 캡처는 지운다(새 점검 결과만 보이게)
+            state["naver_result"] = publisher.diagnose(DIAG_SHOT, log=say)
+            state["naver_msg"] = "점검 완료"
+    except Exception as e:
+        state["naver_msg"] = f"오류: {e}"
+    finally:
+        state["naver_busy"] = False
+        publish_lock.release()
+
+
 def auto_draft_loop():
     """매일 지정 시각에 추천 주제로 초안 자동 생성 (발행은 반드시 승인 후)."""
     last = None
@@ -150,7 +171,7 @@ def render_body(post):
 @app.context_processor
 def ctx():
     return {"STATUSES": store.STATUSES, "BLOG_ID": config.blog_id(), "gpt_ok": images.available(),
-            "key_ok": config.env("ANTHROPIC_API_KEY").startswith("sk-")}
+            "key_ok": config.env("ANTHROPIC_API_KEY").startswith("sk-"), "VERSION": config.VERSION}
 
 
 SECRET = {"ANTHROPIC_API_KEY", "NAVER_CLIENT_SECRET", "OPENAI_API_KEY"}
@@ -176,7 +197,26 @@ def settings():
         result = ("ok", "저장 완료! Claude API 키 연결 확인 성공 ✅") if not err else ("err", "저장했지만 키 확인 실패: " + err)
     cur = {k: config.env(k) for k in config.EDITABLE}
     shown = {k: (mask(v) if k in SECRET else v) for k, v in cur.items()}
-    return render_template("settings.html", cur=shown, result=result, folder=str(BASE), env_file=str(config.ENV_FILE))
+    return render_template("settings.html", cur=shown, result=result, folder=str(BASE), env_file=str(config.ENV_FILE),
+                           naver=state, shot=DIAG_SHOT.exists(), busy=state["naver_busy"])
+
+
+@app.post("/naver/<kind>")
+def naver(kind):
+    # 발행·임시저장·다른 네이버 작업이 돌고 있으면 무시(크롬 하나만). 잠금은 job_naver가 끝날 때 푼다.
+    if kind in ("login", "test") and publish_lock.acquire(blocking=False):
+        state.update(naver_busy=True, naver_msg="크롬 창을 여는 중…", naver_result=None)
+        try:
+            bg(job_naver, kind)
+        except Exception as e:  # 작업을 시작하지 못하면 잠금을 바로 푼다
+            state.update(naver_busy=False, naver_msg=f"오류: {e}")
+            publish_lock.release()
+    return redirect(url_for("settings") + "#naver")
+
+
+@app.route("/naver/shot")
+def naver_shot():
+    return send_from_directory(DATA, DIAG_SHOT.name, max_age=0)
 
 
 @app.post("/open-folder")
@@ -388,6 +428,7 @@ if __name__ == "__main__":
     if AUTO_DRAFT:
         bg(auto_draft_loop)
     url = f"http://127.0.0.1:{PORT}"
+    print(f"블로그 오토파일럿 버전 {config.VERSION}")
     print("대시보드:", url)
     threading.Timer(2.0, lambda: webbrowser.open(url)).start()
     app.run(host="127.0.0.1", port=PORT, debug=False)
