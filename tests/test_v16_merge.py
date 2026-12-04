@@ -253,6 +253,7 @@ def test_diagnose_explains_login_redirect_with_stale_cookie(v16, monkeypatch):
     result = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=Mock())
 
     assert result["editor"] is False
+    assert result["login"] is False  # 검증 V8: 옛 쿠키만 남았으면 '네이버 로그인 ✅'가 아님
     screenshot.assert_not_called()
     assert "네이버 로그인이 필요합니다" in result["error"]
 
@@ -427,3 +428,34 @@ def test_no_capture_when_page_turns_to_login_during_check(v16, monkeypatch):
     result = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=Mock())
     assert result["editor"] is True
     shot.assert_not_called()
+
+
+# ---- 검증팀 blog-writer-2 보고 V8·관찰 1~4 반영 (Claude 작성)
+def test_stale_cookie_check_shows_login_fail_in_settings(v16, monkeypatch):
+    naver = v16.naver
+    real_goto = naver.page.goto
+    monkeypatch.setattr(naver.page, "goto",
+                        lambda url, **k: real_goto("https://nid.naver.com/nidlogin.login" if "postwrite" in url else url, **k))
+    v16.client.post("/naver/test")
+    r = v16.app.state["naver_result"]
+    assert r["login"] is False and r["editor"] is False
+    html = v16.client.get("/settings").get_data(as_text=True)
+    assert "<td>네이버 로그인</td><td>❌</td>" in html
+    assert "점검 끝 — ❌ 항목이 있어요" in html          # 관찰 1: 실패면 '점검 완료'(초록)가 아님
+    assert '<div class="warn">점검 끝' in html
+    assert "아래 사진은" not in html                      # 관찰 2: 사진 없으면 사진 문장도 없음
+
+
+def test_editor_missing_but_not_redirected_keeps_login_ok(v16, monkeypatch):
+    def no_editor(page):
+        raise RuntimeError("글쓰기 에디터를 찾지 못했습니다.")
+    monkeypatch.setattr(v16.publisher, "_editor", no_editor)
+    r = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=Mock())
+    assert r["login"] is True and r["editor"] is False
+
+
+def test_disabled_button_looks_disabled_and_folder_note_is_safe(v16):
+    html = v16.client.get("/settings").get_data(as_text=True)
+    assert ".btn:disabled{opacity" in html                 # 관찰 3
+    assert "최신 판" in html and "승인 없이는 올리지 않음" in html   # 관찰 4
+    assert "새 zip을 이 폴더에 풀어 덮어쓰면 됩니다" not in html

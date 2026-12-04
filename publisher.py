@@ -131,7 +131,8 @@ def diagnose(shot_path, log=print):
                     found = False
                 result["items"].append({"label": label, "key": key, "ok": found})
         except Exception as e:
-            result["login"] = _logged_in(ctx)
+            # 로그인 칸은 쿠키가 아니라 '글쓰기 주소가 로그인 화면으로 돌아가지 않았는지'로 판단(옛 쿠키만 남은 경우 ❌)
+            result["login"] = _logged_in(ctx) and "postwrite" in page.url and "nidlogin" not in page.url
             result["error"] = str(e)
         finally:
             result["url"] = page.url
