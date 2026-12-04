@@ -75,7 +75,10 @@ def pull():
 
 def commit_push(paths, message, log=print, tries=3):
     """정해진 파일만 커밋하고 push. 실패해도 예외를 내지 않고 False를 돌려준다."""
-    rel = [str(Path(p).relative_to(settings_dir())).replace("\\", "/") for p in paths]
+    rel = [str(Path(p).relative_to(settings_dir())).replace("\\", "/") for p in paths if Path(p).exists()]
+    if not rel:
+        log("올릴 파일이 없어요.")
+        return False
     code, out = run_git("add", "--", *rel)
     if code != 0:
         log(f"초안 올리기 준비 실패(git add): {out[:200]}")
@@ -366,14 +369,15 @@ def guard(post, mode, log=print):
         no("총괄 승인 파일이 아직 없어요(이음랩/블로그/승인/" + name + ".md).")
     if ap["상태"] != "승인":
         no(f"승인 파일의 상태가 '승인'이 아니에요(지금: {ap['상태'] or '빈칸'}).")
-    if f"초안/{name}.md" not in ap["글"].replace("\\", "/"):
+    target = ap["글"].replace("\\", "/").strip().strip("`").strip()
+    if not (target == f"이음랩/블로그/초안/{name}.md" or target == f"초안/{name}.md"):
         no("승인 파일이 가리키는 글이 이 글이 아니에요.")
     if not ap["시각"]:
         no("승인 파일에 '성화 승인 시각'이 없어요.")
     if not post.get("ieum_exported_at") or post.get("ieum_export_hash") != content_hash(post):
         no("총괄에게 보낸 초안과 지금 글이 달라요. 바뀐 초안이 다시 승인돼야 해요.")
-    if ap["시각"] < post["ieum_exported_at"]:
-        no("성화 승인 시각이 마지막 초안보다 앞서요. 고친 초안을 다시 승인받아야 해요.")
+    if ap["시각"] <= post["ieum_exported_at"]:
+        no("성화 승인 시각이 마지막 초안보다 앞서요(같은 분 포함). 고친 초안을 다시 승인받아야 해요.")
 
     real = "draft"
     if mode == "publish":

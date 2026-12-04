@@ -108,7 +108,7 @@ def job_publish(pid, mode):
             store.log(post, f"완료 ({'발행' if used == 'publish' else '네이버 임시저장'}) {url}")
             ieum_bridge.record(post, used, url, lambda m: store.log(post, m))
         except Exception as e:
-            post["status"] = "failed" if not post.get("body") else "draft"
+            post["status"] = "draft" if isinstance(e, ieum_bridge.Refused) else "failed"
             store.log(post, f"발행 안 됨: {e}")
             traceback.print_exc()
         finally:
