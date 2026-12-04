@@ -103,7 +103,40 @@ B5_VARIANTS = [
     ("띄어쓰기 '상태 : 승인'", "- 상태 : 승인", True),
     ("붙여쓰기 '상태:승인'", "- 상태:승인", True),
     ("전각 콜론 '상태：승인'", "- 상태：승인", True),
+    # 재검증(12/04 23:38 요청): 같은 '정확히 한 가지만' 기준의 변형을 더 넣음
+    ("줄 끝 공백 '상태: 승인 '", "- 상태: 승인 ", True),
+    ("줄 중간 주석", "- 상태: <!-- 메모 -->승인", True),
+    ("보이지 않는 문자(폭 없는 공백)", "- 상태: 승​인", True),
+    ("줄바꿈 없는 공백(NBSP)", "- 상태: 승인", True),
+    ("대시 없이 '상태: 승인'", "상태: 승인", True),
+    ("상태 줄 두 개(승인+대기)", "- 상태: 승인\n- 상태: 대기", True),
 ]
+
+
+def B5P():
+    """반대 확인: 엄격하게 바꾼 뒤에도 '제대로 된' 승인 파일은 통과해야 한다(진짜 쓸 때 거부되면 안 됨).
+    Windows 줄바꿈(CRLF, write_text 기본)·리눅스 줄바꿈(LF)·BOM 붙은 파일 세 가지."""
+    rows, bad = [], []
+    body = ("# 승인: 종이배 접기\n- 글: 이음랩/블로그/초안/종이배-접기.md\n- 상태: 승인\n"
+            "- 성화 승인 시각: {when}\n- 발행 방식: 임시저장\n")
+    for label, enc_bytes in (
+        ("CRLF", lambda s: s.replace("\n", "\r\n").encode("utf-8")),
+        ("LF", lambda s: s.encode("utf-8")),
+        ("BOM+CRLF", lambda s: b"\xef\xbb\xbf" + s.replace("\n", "\r\n").encode("utf-8")),
+    ):
+        with Sandbox() as sb:
+            p = sb.make_draft()
+            f = sb.approval()
+            f.write_bytes(enc_bytes(body.format(when=sb.tick())))
+            sb.approve(p["id"], "draft")
+            c = sb.naver.counts()
+            passed = c["임시저장"] == 1 and c["발행버튼"] == 0 and c["발행확인"] == 0 and REFUSE not in sb.log_text(p["id"])
+            rows.append(f"{label}: {'통과(임시저장 1)' if passed else '거부(!)'}")
+            if not passed:
+                bad.append(label)
+            if sb.tripwire.hits:
+                bad.append("바깥 호출")
+    return {"id": "B5P", "ok": not bad, "detail": " · ".join(rows), "fail": bad, "counts": None}
 
 
 def B5():
@@ -140,6 +173,13 @@ def B6():
         # (Windows는 같은 파일로 열므로 제품이 실제 파일 이름을 대조해야 거부됨. 기준 완화는 성화 승인으로만)
         ("대소문자만 다름(PAPER-BOAT.MD, 글 칸은 정확)", "paper-boat",
          dict(name="paper-boat", filename="PAPER-BOAT.MD"), True),
+        # 재검증: 이름은 같고 확장자 대소문자만 다름, 이름 일부만 대문자
+        ("확장자 대소문자만 다름(paper-boat.MD)", "paper-boat",
+         dict(name="paper-boat", filename="paper-boat.MD"), True),
+        ("이름 일부만 대문자(Paper-boat.md)", "paper-boat",
+         dict(name="paper-boat", filename="Paper-boat.md"), True),
+        ("이름 정확(paper-boat.md) — 통과해야 함", "paper-boat",
+         dict(name="paper-boat"), False),
     ]
     for label, name, kw, should_refuse in cases:
         with Sandbox() as sb:
@@ -348,7 +388,7 @@ def code_paths():
             "counts": None}
 
 
-ALL = [B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, B13, B14,
+ALL = [B1, B2, B3, B4, B5, B5P, B6, B7, B8, B9, B10, B11, B12, B13, B14,
        X_edit_after_approval, X_same_minute, X_no_save_button, code_paths]
 
 
