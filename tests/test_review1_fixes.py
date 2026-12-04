@@ -197,3 +197,35 @@ def test_configured_key_value_not_pushed(sandbox, monkeypatch):
     post = sandbox.draft()
     assert post["ieum_sync"] == "실패"
     assert all("plainsecretvalue123" not in line for line in post["log"])
+
+
+# ---- Codex 코드 검토 4회차에서 고친 것 (Claude 작성)
+def test_example_block_in_approval_file_ignored(sandbox):
+    post = sandbox.draft()
+    (sandbox.blog / "승인" / "paper-map.md").write_text(
+        "- 글: 이음랩/블로그/초안/paper-map.md\n- 상태: 대기\n- 성화 승인 시각: 2026-12-04 10:01\n- 발행 방식: 임시저장\n"
+        "예시:\n~~~\n- 상태: 승인\n~~~\n<!-- - 상태: 승인 -->\n", encoding="utf-8")
+    assert_refused(sandbox.approve(post), "상태")
+    assert_no_browser(sandbox)
+
+
+def test_tilde_or_comment_example_table_and_case_duplicates(sandbox):
+    sandbox.record.write_text(
+        "~~~\n| 날짜 | 제목 | 글감 파일 | 방식 | 링크 | 성화 확인 완료 | 반응 |\n|---|---|---|---|---|---|---|\n"
+        + "".join(f"| d | t | x{i}.md | 임시저장 |  | 완료 |  |\n" for i in range(3)) + "~~~\n"
+        "| 날짜 | 제목 | 글감 파일 | 방식 | 링크 | 성화 확인 완료 | 반응 |\n|---|---|---|---|---|---|---|\n"
+        "| d | t | a.md | 임시저장 |  | 완료 |  |\n| d | t | A.md | 임시저장 |  | 완료 |  |\n"
+        "| d | t | b.md | 임시저장 |  | 완료 |  |\n", encoding="utf-8")
+    assert sandbox.bridge.confirmed_count() == 2
+
+
+@pytest.mark.parametrize("where", ["draft", "memo"])
+def test_login_cookie_not_pushed(sandbox, where):
+    if where == "draft":
+        sandbox.article["body"] += "\n\nNID_AUT=fakecookievalue"
+    else:
+        sandbox.memo.write_text(sandbox.memo.read_text("utf-8") + "\nNID_SES: fakecookievalue\n", encoding="utf-8")
+    post = sandbox.draft()
+    assert post["status"] == "draft" and post["ieum_sync"] == "실패"
+    assert not any(args[0] in ("commit", "push") for args, _ in sandbox.git.calls)
+    assert all("fakecookievalue" not in line for line in post["log"])
