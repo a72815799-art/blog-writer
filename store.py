@@ -3,7 +3,7 @@ import json, uuid, datetime
 from config import POSTS_DIR
 
 STATUSES = {"generating": "작성 중", "draft": "검토 대기", "approved": "승인됨(발행 대기)",
-            "publishing": "발행 중", "published": "발행 완료", "failed": "실패"}
+            "publishing": "발행 중", "saved": "네이버 임시저장됨", "published": "발행 완료", "failed": "실패"}
 
 def now():
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")

@@ -47,10 +47,11 @@
   </div>
   <div class="card">
    <h2>✅ 승인 및 발행</h2>
-   {% if p.status in ('draft','failed','approved') and p.body %}
+   {% if p.status in ('draft','failed','saved') and p.body %}
+   <p class="sub">콘텐츠팀 글은 <b>여기 승인</b>과 <b>총괄 승인 파일</b>(성화 "발행 승인" 뒤 총괄이 만듦)이 둘 다 있어야 네이버에 올라갑니다. {% if p.ieum_topic %}글감: {{p.ieum_topic}}{% else %}이 글은 글감에서 오지 않아 승인 파일이 없으므로 올라가지 않습니다.{% endif %}</p>
    <form method="post" action="/post/{{p.id}}/approve" onsubmit="return confirm('이 글을 네이버 블로그에 올릴까요?')">
-     <label><input type="radio" name="mode" value="publish" checked> 승인 → 바로 발행</label><br>
-     <label><input type="radio" name="mode" value="draft"> 승인 → 네이버 임시저장만 (발행은 직접 클릭)</label><br><br>
+     <label><input type="radio" name="mode" value="draft" checked> 승인 → 네이버 임시저장만 (발행은 네이버에서 직접 클릭) — 기본</label><br>
+     <label><input type="radio" name="mode" value="publish"> 승인 → 바로 발행 (자동 발행 설정이 켜져 있고 성화 확인 3편이 쌓였을 때만, 아니면 임시저장으로 바뀜)</label><br><br>
      <button class="btn" {{'disabled' if todo}}>승인</button>
    </form>
    {% else %}<p class="sub">현재 상태에서는 승인할 수 없습니다.</p>{% endif %}

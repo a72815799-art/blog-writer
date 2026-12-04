@@ -125,6 +125,8 @@ def _upload_image(page, fr, path):
 
 def publish(post, mode="publish", log=print):
     """mode='publish' 바로 발행 / 'draft' 네이버 임시저장만 (발행 버튼은 직접 클릭)."""
+    import ieum_bridge
+    mode = ieum_bridge.guard(post, mode, log)  # 대시보드 승인 + 총괄 승인 파일, 둘 다 없으면 거부
     if unfilled_placeholders(post):
         raise RuntimeError("본문에 '[직접 경험 추가 ...]' 자리가 남아 있습니다. 내용을 채우거나 지운 뒤 승인하세요.")
     blocks = split_blocks(post)
@@ -155,7 +157,9 @@ def publish(post, mode="publish", log=print):
                 _upload_image(page, fr, val)
 
         if mode == "draft":
-            _click_if(fr, SEL["save_btn"], 5000)
+            if not _click_if(fr, SEL["save_btn"], 5000):
+                ctx.close()
+                raise RuntimeError("네이버 임시저장 버튼을 찾지 못했어요. 네이버 화면이 바뀌었을 수 있어요.")
             log("네이버 임시저장 완료. 브라우저에서 확인 후 직접 발행하세요. (창은 2분 뒤 닫힘)")
             time.sleep(120)
             ctx.close()
