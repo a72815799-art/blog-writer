@@ -31,7 +31,7 @@ C:\projects\blog-writer\venv\Scripts\python.exe verify\run_all.py
 | `bombard.py` | 우회 경로 폭격 B1~B14 + S16·S18·같은 분 승인 + 코드 읽기(K3: 네이버로 가는 호출 위치 목록) |
 | `score_draft.py` | 초안 md 채점(팀지시문 3장 8항목, 본문 손실 0자) |
 | `secret_scan.py` | 저장소 전체 이력·추적 파일·`이음랩/블로그/`의 키 모양 검사(파일 이름만) |
-| `v16_check.py` | (blog-writer-2) 가짜 크롬으로 네이버 연결 테스트·로그인 대기·잠금·캡처·옛 쿠키·업데이터 빠짐·버전·승인 우회(V3~V11). `python verify16_check.py` → `docs/verify/결과_v16_<날짜>.md` |
+| `v16_check.py` | (blog-writer-2) 가짜 크롬으로 네이버 연결 테스트·로그인 대기·잠금·캡처·옛 쿠키·업데이터 빠짐·버전·승인 우회(V3~V11). 재검증(1205)에 V8b(옛 쿠키 집중 재현 6경우)·OBS(실패 안내 색·사진 문장·비활성 버튼·업데이트 문구) 추가. `python verify16_check.py` → `docs/verify/결과_v16_<날짜>.md` |
 | `run_all.py` | 위를 모두 돌리고 제품 테스트(pytest)까지 실행, K1~K21 표 |
 
 ## 결과 읽는 법

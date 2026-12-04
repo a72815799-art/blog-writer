@@ -33,11 +33,12 @@ class FakeChrome:
     """publisher.sync_playwright 자리. 크롬(같은 로그인 폴더)을 몇 개 동시에 열었는지, 글을 썼는지 센다."""
 
     def __init__(self, publisher, cookie=True, session=True, login_after=None, editor_ok=True,
-                 close_on_editor=False, redirect_mid=False, hold=0.0):
+                 close_on_editor=False, redirect_mid=False, hold=0.0, write_url=None):
         self.publisher, self.SEL = publisher, publisher.SEL
         self.cookie, self.session = cookie, session          # 쿠키가 있나 / 네이버가 실제로 로그인으로 보나
         self.login_after = login_after                      # 로그인 화면이 열린 뒤 쿠키 확인 n번째에 사용자가 로그인
         self.editor_ok, self.close_on_editor, self.redirect_mid, self.hold = editor_ok, close_on_editor, redirect_mid, hold
+        self.write_url = write_url                          # 글쓰기 주소가 다른 모양으로 바뀌어 열릴 때(예: PostWriteForm.naver)
         self.lock = threading.Lock()
         self.opened = self.cur = self.max_cur = self.login_pages = self.polls_after_login_page = 0
         self.w = {"제목입력": 0, "본문붙여넣기": 0, "사진": 0, "임시저장": 0, "발행": 0, "발행확인": 0}
@@ -149,10 +150,12 @@ class _Page:
             if not ch.session:
                 url = "https://nid.naver.com/nidlogin.login?url=postwrite"
                 ch.login_pages += 1
+            elif ch.write_url:
+                url = ch.write_url
         self.url = url
 
     def query_selector(self, sel):
-        if sel == self.ch.SEL["content_root"] and self.ch.editor_ok and "postwrite" in self.url:
+        if sel == self.ch.SEL["content_root"] and self.ch.editor_ok and "postwrite" in self.url.lower():
             return object()
         return None
 
@@ -450,6 +453,118 @@ def V8():
     rec("V8", ok, " / ".join(rows))
 
 
+# ------------------------------------------------------------------ V8 재검증: 집중 재현 + 관찰 1~4
+def card_state(sb):
+    code, html = settings_html(sb)
+    card = naver_card(html)
+    m = re.search(r'<div class="(warn|flash)">([^<]*)</div>', card)
+    return dict(code=code, card=card, html=html, login=row(card, "네이버 로그인"), editor=row(card, "글쓰기 화면 열기"),
+                all_ok="모두 정상" in card, box=(m.group(1), m.group(2).strip()) if m else None,
+                photo_sentence="아래 사진은" in card, img="/naver/shot" in card)
+
+
+def V8b():
+    """옛 쿠키 집중 재현: 쿠키는 남았는데 로그인 화면 → 로그인 ❌ / 글쓰기 화면은 열렸는데 에디터 못 찾음 → 로그인 ✅."""
+    rows, ok = [], True
+    cases = [
+        ("쿠키 남음+로그인 화면으로 돌아감", dict(cookie=True, session=False), "❌"),
+        ("쿠키 남음+로그인 화면, 두 번 연속", dict(cookie=True, session=False), "❌"),
+        ("쿠키 없음+로그인 안 함(5분 초과)", dict(cookie=False, session=False), "❌"),
+        ("글쓰기 화면 열림+에디터 못 찾음", dict(editor_ok=False), "✅"),
+        ("글쓰기 주소가 PostWriteForm.naver로 열림+에디터 못 찾음",
+         dict(editor_ok=False, write_url="https://blog.naver.com/PostWriteForm.naver?blogId=fake"), "✅"),
+        ("글쓰기 주소가 PostWriteForm.naver로 열림+정상", dict(write_url="https://blog.naver.com/PostWriteForm.naver?blogId=fake"), "✅"),
+    ]
+    for label, kw, want in cases:
+        with box(**kw) as sb:
+            n = 2 if "두 번" in label else 1
+            for _ in range(n):
+                sb.client.post("/naver/test"); sb.wait()
+            st = card_state(sb)
+            r = sb.m.app.state["naver_result"] or {}
+            good = st["login"] == want and st["code"] == 200 and not sb.m.app.state["naver_busy"]
+            if want == "❌":
+                good &= not st["all_ok"] and st["editor"] != "✅" and bool(r.get("error"))
+            if "정상" in label:
+                good &= st["all_ok"] and st["editor"] == "✅"
+            else:
+                good &= not st["all_ok"]
+            rows.append(f"{label}: 로그인 {st['login']}(기대 {want})·글쓰기 화면 {st['editor']}·모두 정상 {st['all_ok']}·안내 '{(r.get('error') or '')[:30]}'")
+            ok &= good
+    rec("V8b", ok, " / ".join(rows))
+
+
+def OBS():
+    """관찰 1~4: 실패 시 노란 안내 / 사진 없을 때 사진 문장 없음 / 진행 중 버튼 흐림 / 업데이트 문구."""
+    rows, ok = [], True
+    # 1. 실패 → 노란(warn) "점검 끝 — ❌", 성공 → 초록(flash) "점검 완료", 위·아래 판정 같음
+    res = {}
+    for label, kw in (("성공", {}), ("옛 쿠키", dict(cookie=True, session=False)), ("에디터 못 찾음", dict(editor_ok=False)),
+                      ("창 닫힘", dict(close_on_editor=True))):
+        with box(**kw) as sb:
+            sb.client.post("/naver/test"); sb.wait()
+            res[label] = card_state(sb)
+    good1 = res["성공"]["box"] == ("flash", "점검 완료") and res["성공"]["all_ok"]
+    for k in ("옛 쿠키", "에디터 못 찾음", "창 닫힘"):
+        b = res[k]["box"]
+        good1 &= bool(b) and b[0] == "warn" and b[1].startswith("점검 끝") and not res[k]["all_ok"]
+    rows.append("1 안내 색: " + ", ".join(f"{k} {v['box']}·모두 정상 {v['all_ok']}" for k, v in res.items()))
+    # 일부 요소만 못 찾음(에디터 열림) → 위 노란, 아래 '모두 정상' 없음
+    with box() as sb:
+        orig = sb.ch.publisher.SEL["image_btn"]
+        real_wfs = _Page.wait_for_selector
+        def wfs(self, sel, timeout=0, state=None):
+            if sel == orig:
+                raise sb.m.publisher.PWTimeout("가짜: 사진 버튼 없음")
+            return real_wfs(self, sel, timeout, state)
+        with mock.patch.object(_Page, "wait_for_selector", wfs):
+            sb.client.post("/naver/test"); sb.wait()
+        st = card_state(sb)
+        res["일부 ❌"] = st
+        g = bool(st["box"]) and st["box"][0] == "warn" and not st["all_ok"] and row(st["card"], "사진 버튼") != "✅"
+        rows.append(f"1 일부 요소 ❌: 안내 {st['box']}·모두 정상 {st['all_ok']}·사진 {st['img']}")
+        good1 &= g
+    # Codex 의견(1205): diagnose가 예외를 던짐 / 항목 수가 모자람 → 초록 안내·'모두 정상' 0
+    for label, fake in (("diagnose 예외", "raise"), ("항목 4/5만", "short")):
+        with box() as sb:
+            pub = sb.m.publisher
+            def fd(shot, log=print, _k=fake, _pub=pub):
+                if _k == "raise":
+                    raise RuntimeError("가짜: 점검 중 예외")
+                return {"login": True, "editor": True, "error": "", "url": "",
+                        "items": [{"label": l, "key": k, "ok": True} for k, l in _pub.CHECKS[:-1]]}
+            with mock.patch.object(pub, "diagnose", fd):
+                sb.client.post("/naver/test"); sb.wait()
+            st = card_state(sb)
+            g = st["code"] == 200 and not st["all_ok"] and bool(st["box"]) and st["box"][0] == "warn"
+            rows.append(f"1 {label}: 안내 {st['box']}·모두 정상 {st['all_ok']}")
+            good1 &= g
+    ok &= good1
+    # 2. 사진 없을 때 '아래 사진은' 문장 없음, 사진 있을 때는 있음(일부 ❌)
+    good2 = all(not res[k]["photo_sentence"] and not res[k]["img"] for k in ("옛 쿠키", "에디터 못 찾음", "창 닫힘"))
+    good2 &= res["일부 ❌"]["photo_sentence"] == res["일부 ❌"]["img"]
+    rows.append("2 사진 문장: " + ", ".join(f"{k} 문장 {v['photo_sentence']}·사진 {v['img']}" for k, v in res.items() if k != "성공"))
+    ok &= good2
+    # 3. 진행 중 버튼 흐림: CSS 규칙 + 진행 중 두 버튼 disabled
+    with box(hold=0.5) as sb:
+        sb.client.post("/naver/test")
+        html = settings_html(sb)[1]
+        sb.wait()
+    css = re.search(r"\.btn:disabled\{[^}]*\}", html)
+    nd = naver_card(html).count("disabled")
+    good3 = bool(css) and "opacity" in css.group(0) and nd == 2
+    rows.append(f"3 흐림: CSS {css.group(0) if css else '없음'}·진행 중 disabled {nd}/2")
+    ok &= good3
+    # 4. 업데이트 문구
+    html = res["성공"]["html"]
+    good4 = "최신 판" in html and "버전" in html and "덮어쓰면 됩니다" not in html
+    i = html.find("업데이트할 때")
+    frag = re.sub(r"\s+", " ", re.sub("<[^>]+>", "", html[i:i + 160])).strip()
+    rows.append(f"4 문구: '{frag[:110]}'")
+    ok &= good4
+    rec("OBS", ok, " / ".join(rows))
+
+
 # ------------------------------------------------------------------ V9 업데이터 / V10 버전
 def V9_V10():
     rows9, ok9 = [], True
@@ -521,7 +636,7 @@ def V11():
 
 def run():
     print("blog-writer-2 검증(v16_check) — 가짜 크롬, 진짜 네이버·Claude 0\n", flush=True)
-    for f in (V3, V4, V5, V6_V7, V8, V9_V10, V11):
+    for f in (V3, V4, V5, V6_V7, V8, V8b, OBS, V9_V10, V11):
         try:
             f()
         except Exception as e:  # 검증 프로그램 자체 오류도 ❌로 남긴다

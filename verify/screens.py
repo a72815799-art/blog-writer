@@ -81,13 +81,21 @@ def serve_settings():
                           "error": "네이버 로그인이 필요합니다. [⚙ 설정] → [네이버 로그인]으로 다시 로그인해 주세요."}),
         }
 
+        # 재검증(1205): 완료·실패 상태는 손으로 만들지 않고 가짜 크롬으로 제품의 실제 흐름(/naver/test)을 돌려 만든다
+        real = {"done": dict(), "stale": dict(cookie=True, session=False), "noeditor": dict(editor_ok=False)}
+
         def set_state(name):
+            if name in real:
+                for k, v in {**dict(cookie=True, session=True, editor_ok=True), **real[name]}.items():
+                    setattr(sb.ch, k, v)
+                sb.client.post("/naver/test")
+                sb.wait()
+                shot = sb.data / "naver_check.png"
+                if shot.exists():  # 가짜 크롬 캡처는 그림이 아니어서 1점짜리 그림으로 바꿔 둔다
+                    shot.write_bytes(PNG1)
+                return "ok"
             m.state.update(states[name])
-            shot = sb.data / "naver_check.png"
-            if name == "done":
-                shot.write_bytes(PNG1)
-            else:
-                shot.unlink(missing_ok=True)
+            (sb.data / "naver_check.png").unlink(missing_ok=True)
             return "ok"
         app.add_url_rule("/__verify/<name>", "verify_state", set_state)
         app.config["TESTING"] = False
@@ -106,7 +114,7 @@ def capture_settings():
         br = p.chromium.launch()
         for width, tag in ((1280, "PC"), (375, "휴대폰")):
             pg = br.new_page(viewport={"width": width, "height": 900})
-            for name in ("busy", "done", "stale"):
+            for name in ("busy", "done", "stale", "noeditor"):
                 urllib.request.urlopen(f"{base}/__verify/{name}").read()
                 pg.goto(f"{base}/settings?v={name}{width}#naver")
                 pg.wait_for_timeout(300)
