@@ -84,7 +84,7 @@ def job_revise(pid, instruction):
         store.log(post, "수정 완료")
     except Exception as e:
         store.log(post, f"수정 실패: {e}")
-    post["status"] = prev if prev not in ("generating", "approved", "publishing") else "draft"
+    post["status"] = prev if prev not in ("generating", "approved", "publishing", "saved") else "draft"
     store.save(post)
     ieum_bridge.on_draft(post, lambda m: store.log(post, m))
 
@@ -247,9 +247,19 @@ def post_view(pid):
                            busy=post["status"] in ("generating", "publishing"))
 
 
+def locked(post):
+    """승인·발행 중에는 글을 바꾸지 못하게 한다(올리는 내용과 화면 내용이 어긋나지 않게)."""
+    if post and post["status"] in ("approved", "publishing", "generating"):
+        flash("지금은 승인·발행·작성 중이라 글을 바꿀 수 없어요. 끝난 뒤 다시 해 주세요.")
+        return True
+    return False
+
+
 @app.post("/post/<pid>/save")
 def post_save(pid):
     post = store.get(pid)
+    if locked(post):
+        return redirect(url_for("post_view", pid=pid))
     post["title"] = request.form["title"].strip()
     post["body"] = request.form["body"].replace("\r\n", "\n")
     post["tags"] = [t.strip().lstrip("#") for t in re.split(r"[,\n]", request.form["tags"]) if t.strip()]
@@ -257,7 +267,7 @@ def post_save(pid):
     have = {im["marker"] for im in post["images"]}
     for m in sorted(markers - have):
         post["images"].append({"marker": m, "alt": "", "prompt": "", "file": ""})
-    if post["status"] in ("failed", "approved", "saved") and post["body"]:
+    if post["status"] in ("failed", "saved") and post["body"]:
         post["status"] = "draft"
     ieum_bridge.on_edit(post)
     store.save(post)
@@ -269,6 +279,8 @@ def post_save(pid):
 @app.post("/post/<pid>/revise")
 def post_revise(pid):
     ins = request.form.get("instruction", "").strip()
+    if locked(store.get(pid)):
+        return redirect(url_for("post_view", pid=pid))
     if ins:
         bg(job_revise, pid, ins)
         flash("AI 수정 중입니다…")
@@ -278,6 +290,8 @@ def post_revise(pid):
 @app.post("/post/<pid>/image/<int:marker>")
 def post_image(pid, marker):
     post = store.get(pid)
+    if locked(post):
+        return redirect(url_for("post_view", pid=pid))
     im = next((i for i in post["images"] if i["marker"] == marker), None)
     if im is None:
         im = {"marker": marker, "alt": "", "prompt": "", "file": ""}
@@ -296,6 +310,8 @@ def post_image(pid, marker):
             im["file"] = images.generate(im["prompt"])
         elif action == "remove":
             im["file"] = ""
+        if post["status"] == "saved":
+            post["status"] = "draft"
         ieum_bridge.on_edit(post)
         store.save(post)
         ieum_bridge.on_draft(post, lambda m: store.log(post, m))
@@ -330,7 +346,7 @@ def post_approve(pid):
 @app.post("/post/<pid>/retry")
 def post_retry(pid):
     post = store.get(pid)
-    if post["status"] in ("generating", "publishing"):
+    if post["status"] in ("generating", "publishing", "approved"):
         return redirect(url_for("index"))
     post["status"] = "generating"
     ieum_bridge.on_edit(post)

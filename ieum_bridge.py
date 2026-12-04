@@ -27,8 +27,9 @@ from pathlib import Path
 import config
 import store
 
+SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}|\bsk-[A-Za-z0-9]{20,}|NAVER_CLIENT_SECRET\s*=\s*\S+|ANTHROPIC_API_KEY\s*=\s*\S+")
 REFUSE = "[승인 거부]"          # 거부 이유 앞에 붙는 표지(검증 채점용)
-DONE_MARKS = ("완료", "✅", "확인함")  # '성화 확인 완료' 칸에서 완료로 보는 표기
+DONE_MARKS = ("완료", "✅", "확인함", "성화 확인 완료", "✅ 완료")  # '성화 확인 완료' 칸이 이 값과 정확히 같을 때만
 ingest_lock = threading.Lock()
 
 
@@ -64,7 +65,10 @@ GIT_RUNNER = _default_git
 
 
 def run_git(*args):
-    return GIT_RUNNER(list(args), settings_dir())
+    try:
+        return GIT_RUNNER(list(args), settings_dir())
+    except Exception as e:  # 시간 초과·git 없음 등도 '실패'로 통일
+        return 1, f"git 실행 오류: {type(e).__name__}"
 
 
 def pull():
@@ -79,6 +83,13 @@ def commit_push(paths, message, log=print, tries=3):
     if not rel:
         log("올릴 파일이 없어요.")
         return False
+    for p in paths:
+        p = Path(p)
+        files = [p] if p.is_file() else (list(p.rglob("*.md")) if p.is_dir() else [])
+        for f in files:
+            if SECRET_RE.search(f.read_text("utf-8", errors="replace")):
+                log(f"올리지 않음: {f.name}에 키처럼 보이는 글자가 있어요(값은 기록하지 않음). 확인 후 지워 주세요.")
+                return False
     code, out = run_git("add", "--", *rel)
     if code != 0:
         log(f"초안 올리기 준비 실패(git add): {out[:200]}")
@@ -317,8 +328,15 @@ def parse_approval(name):
     raw = parse_fields(f.read_text("utf-8"))
     when = raw.get("성화 승인 시각", "")
     m = re.match(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})", when)
-    return {"글": raw.get("글", ""), "상태": raw.get("상태", ""), "시각": m.group(1) if m else "",
-            "방식": raw.get("발행 방식", "")}
+    when_ok = ""
+    if m:
+        try:
+            datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+            when_ok = m.group(1)
+        except ValueError:
+            pass
+    how = re.sub(r"\([^)]*\)", "", raw.get("발행 방식", "")).strip()
+    return {"글": raw.get("글", ""), "상태": raw.get("상태", "").strip(), "시각": when_ok, "방식": how}
 
 
 def confirmed_count():
@@ -340,7 +358,7 @@ def confirmed_count():
         how = next((v for k, v in row.items() if k.startswith("방식")), "")
         ok = row.get("성화 확인 완료", "")
         topic = row.get("글감 파일", "")
-        if "임시저장" in how and any(d in ok for d in DONE_MARKS) and topic:
+        if how == "임시저장" and ok in DONE_MARKS and topic:
             seen.add(topic)
     return len(seen)
 
@@ -376,6 +394,8 @@ def guard(post, mode, log=print):
         no("승인 파일에 '성화 승인 시각'이 없어요.")
     if not post.get("ieum_exported_at") or post.get("ieum_export_hash") != content_hash(post):
         no("총괄에게 보낸 초안과 지금 글이 달라요. 바뀐 초안이 다시 승인돼야 해요.")
+    if post.get("ieum_sync") != "완료":
+        no("고친 초안이 아직 총괄에게 올라가지 않았어요(올리기 실패). `python ieum_bridge.py sync` 뒤 다시 승인받아 주세요.")
     if ap["시각"] <= post["ieum_exported_at"]:
         no("성화 승인 시각이 마지막 초안보다 앞서요(같은 분 포함). 고친 초안을 다시 승인받아야 해요.")
 
@@ -386,7 +406,7 @@ def guard(post, mode, log=print):
             log("자동 발행 설정(AUTO_PUBLISH)이 꺼져 있어 네이버 임시저장으로 올려요.")
         elif n < 3:
             log(f"성화 확인 완료가 {n}편뿐이라(3편 필요) 네이버 임시저장으로 올려요.")
-        elif not ap["방식"].startswith("자동 발행"):
+        elif ap["방식"] != "자동 발행":
             log("승인 파일의 발행 방식이 '임시저장'이라 임시저장으로 올려요.")
         else:
             real = "publish"
@@ -396,6 +416,10 @@ def guard(post, mode, log=print):
 
 
 # ------------------------------------------------------------ (e) 발행기록
+RECORD_HEAD = ("| 날짜 | 제목 | 글감 파일 | 방식(임시저장/발행) | 네이버 링크 | 성화 확인 완료 | 2주 뒤 반응 점검 |\n"
+               "|---|---|---|---|---|---|---|\n")
+
+
 def record(post, mode, url, log=print):
     """네이버에 올린 뒤 발행기록 표에 한 줄. 확인 칸·반응 칸은 비워 둠(총괄·마케팅팀이 채움)."""
     if not post.get("ieum_topic"):
@@ -403,8 +427,10 @@ def record(post, mode, url, log=print):
     try:
         f = blog_dir() / "발행기록.md"
         text = f.read_text("utf-8") if f.exists() else ""
+        if "| 날짜 |" not in text:
+            text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + RECORD_HEAD
         how = "발행" if mode == "publish" else "임시저장"
-        title = post.get("title", "").replace("|", "／")
+        title = " ".join(post.get("title", "").split()).replace("|", "／")
         row = f"| {today()} | {title} | {post['ieum_topic']}.md | {how} | {url or ''} |  |  |"
         f.write_text(text.rstrip("\n") + "\n" + row + "\n", "utf-8")
         ok = commit_push([f], f"콘텐츠팀 발행기록: {post.get('title', '')}", log)
@@ -420,15 +446,16 @@ def record(post, mode, url, log=print):
 def sync(log=print):
     """올리기 실패한 것(초안·기록)을 다시 push. 새 AI 호출이나 메모 중복은 만들지 않는다."""
     pending = [p for p in store.all_posts()
-               if p.get("ieum_sync") == "실패" or p.get("ieum_record_sync") == "실패"]
+               if p.get("ieum_sync") in ("실패", "대기") or p.get("ieum_record_sync") == "실패"]
     if not pending:
         log("다시 올릴 것이 없어요.")
         return True
-    ok = commit_push([blog_dir() / "초안", blog_dir() / "발행기록.md",
-                      settings_dir() / "전달메모" / "총괄.md"], "콘텐츠팀: 다시 올리기", log)
+    files = [blog_dir() / "초안" / f"{p['ieum_topic']}.md" for p in pending if p.get("ieum_topic")]
+    files += [blog_dir() / "발행기록.md", settings_dir() / "전달메모" / "총괄.md"]
+    ok = commit_push(files, "콘텐츠팀: 다시 올리기", log)
     if ok:
         for p in pending:
-            p["ieum_sync"] = "완료" if p.get("ieum_sync") == "실패" else p.get("ieum_sync")
+            p["ieum_sync"] = "완료" if p.get("ieum_sync") in ("실패", "대기") else p.get("ieum_sync")
             p["ieum_record_sync"] = "완료" if p.get("ieum_record_sync") == "실패" else p.get("ieum_record_sync")
             store.save(p)
         log(f"{len(pending)}편 다시 올림")
