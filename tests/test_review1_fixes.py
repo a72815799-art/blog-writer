@@ -107,3 +107,93 @@ def test_revise_after_saved_returns_to_draft_and_reexports(sandbox):
     sandbox.app.job_revise(post["id"], "조금 더 쉽게")
     after = sandbox.store.get(post["id"])
     assert after["status"] == "draft" and after["ieum_exported_at"] == "2026-12-04 10:05"
+
+
+# ---- Codex 코드 검토 2회차에서 고친 것 (Claude 작성)
+def test_topic_status_must_be_exactly_ready(sandbox):
+    sandbox.topic(status="투입 취소")
+    assert sandbox.bridge.list_new_topics() == []
+
+
+def test_future_approval_time_refused(sandbox):
+    post = sandbox.draft()
+    sandbox.approval(when="2099-01-01 10:00")
+    assert_refused(sandbox.approve(post), "미래")
+    assert_no_browser(sandbox)
+
+
+def test_unclosed_placeholder_refused(sandbox):
+    sandbox.article["body"] += "\n\n[직접 경험 추가 닫는 괄호가 빠짐"
+    post = sandbox.draft()
+    sandbox.approval()
+    assert_refused(sandbox.approve(post), "직접 경험 추가")
+    assert_no_browser(sandbox)
+
+
+def test_example_table_after_record_not_counted(sandbox):
+    write_record(sandbox, [("t0.md", "임시저장", "완료")])
+    with open(sandbox.record, "a", encoding="utf-8") as f:
+        f.write("\n예시:\n| 날짜 | 제목 | 글감 파일 | 방식 | 링크 | 성화 확인 완료 | 반응 |\n"
+                "| d | t | e1.md | 임시저장 |  | 완료 |  |\n| d | t | e2.md | 임시저장 |  | 완료 |  |\n")
+    assert sandbox.bridge.confirmed_count() == 1
+
+
+def test_sk_proj_key_not_pushed(sandbox):
+    sandbox.article["body"] += "\n\n참고 sk-proj-ABCDEFGHIJKLMNOP"
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "실패"
+
+
+# ---- Codex 코드 검토 3회차에서 고친 것 (Claude 작성)
+def test_code_block_example_table_not_counted(sandbox):
+    sandbox.record.write_text(
+        "예시:\n```\n| 날짜 | 제목 | 글감 파일 | 방식 | 링크 | 성화 확인 완료 | 반응 |\n|---|---|---|---|---|---|---|\n"
+        + "".join(f"| d | t | e{i}.md | 임시저장 |  | 완료 |  |\n" for i in range(3)) + "```\n", encoding="utf-8")
+    assert sandbox.bridge.confirmed_count() == 0
+
+
+def test_auto_publish_with_other_note_is_not_auto(sandbox, monkeypatch):
+    monkeypatch.setenv("AUTO_PUBLISH", "true")
+    write_record(sandbox, [(f"t{i}.md", "임시저장", "완료") for i in range(3)])
+    post = sandbox.draft()
+    sandbox.approval(mode="자동 발행(금지)")
+    assert sandbox.approve(post, {"mode": "publish"})["status"] == "saved"
+    assert sandbox.naver.published == 0
+
+
+@pytest.mark.parametrize("when", ["2026-12-04 10:01 취소", "2026-12-04 10:01 (성화 말: \"발행 승인\")"])
+def test_approval_time_whole_field(sandbox, when):
+    post = sandbox.draft()
+    sandbox.approval(when=when)
+    result = sandbox.approve(post)
+    assert result["status"] == ("draft" if "취소" in when else "saved")
+
+
+def test_record_row_inserted_inside_table(sandbox):
+    write_record(sandbox, [("t0.md", "임시저장", "완료")])
+    with open(sandbox.record, "a", encoding="utf-8") as f:
+        f.write("\n표 아래 설명 문단.\n")
+    post = sandbox.draft()
+    sandbox.bridge.record(post, "draft", "", log=lambda m: None)
+    lines = sandbox.record.read_text("utf-8").splitlines()
+    assert lines[3].startswith("| ") and "paper-map.md" in lines[3]
+    assert lines[-1] == "표 아래 설명 문단."
+
+
+def test_reverted_content_not_uploaded_again(sandbox):
+    post = sandbox.draft()
+    first = sandbox.store.get(post["id"])
+    first["ieum_uploaded_hashes"] = [sandbox.bridge.content_hash(first)]
+    first["ieum_uploaded_hash"] = "다른지문"
+    sandbox.store.save(first)
+    sandbox.approval()
+    assert_refused(sandbox.approve(first), "이미 네이버에 올렸어요")
+    assert_no_browser(sandbox)
+
+
+def test_configured_key_value_not_pushed(sandbox, monkeypatch):
+    monkeypatch.setenv("NAVER_CLIENT_SECRET", "plainsecretvalue123")
+    sandbox.article["body"] += "\n\n메모 plainsecretvalue123"
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "실패"
+    assert all("plainsecretvalue123" not in line for line in post["log"])

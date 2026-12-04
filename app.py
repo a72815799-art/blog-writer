@@ -105,6 +105,7 @@ def job_publish(pid, mode):
             post["url"] = url
             post["published"] = store.now()
             post["ieum_uploaded_hash"] = ieum_bridge.content_hash(post)
+            post.setdefault("ieum_uploaded_hashes", []).append(post["ieum_uploaded_hash"])
             store.log(post, f"완료 ({'발행' if used == 'publish' else '네이버 임시저장'}) {url}")
             ieum_bridge.record(post, used, url, lambda m: store.log(post, m))
         except Exception as e:
