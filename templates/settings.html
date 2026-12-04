@@ -35,7 +35,7 @@
 <div class="card" id="naver">
  <h2>🟢 네이버 블로그 연결</h2>
  <p class="sub">글을 올리지 않고, 로그인과 글쓰기 화면을 프로그램이 제대로 다룰 수 있는지만 확인합니다. 크롬 창이 열리면 건드리지 마세요 (로그인 화면이 나오면 직접 로그인).</p>
- {% if naver.naver_msg %}<div class="{{ 'warn' if naver.naver_busy else 'flash' }}">{% if naver.naver_busy %}⏳ {% endif %}{{naver.naver_msg}}</div>{% endif %}
+ {% if naver.naver_msg %}<div class="{{ 'flash' if naver.naver_msg == '점검 완료' or naver.naver_msg.startswith('네이버 로그인 완료') else 'warn' }}">{% if naver.naver_busy %}⏳ {% endif %}{{naver.naver_msg}}</div>{% endif %}
  {% set r = naver.naver_result %}
  {% if r and not naver.naver_busy %}
   <table>
@@ -44,8 +44,8 @@
    {% for it in r['items'] %}<tr><td>{{it.label}}</td><td>{{ '✅' if it.ok else '❌ 못 찾음' }}</td></tr>{% endfor %}
   </table>
   {% if r.error %}<p class="warn">{{r.error}}</p>{% endif %}
-  {% if r['items'] and r['items']|selectattr('ok')|list|length == r['items']|length %}<p class="flash">모두 정상입니다. 글을 승인하면 자동 입력이 가능합니다. (첫 글은 '임시저장만'으로 확인 권장)</p>
-  {% else %}<p class="sub">❌가 있으면 이 화면을 캡처해서 보내 주세요. 아래 사진은 점검할 때의 크롬 화면입니다.</p>{% endif %}
+  {% if r.all_ok %}<p class="flash">모두 정상입니다. 글을 승인하면 자동 입력이 가능합니다. (첫 글은 '임시저장만'으로 확인 권장)</p>
+  {% else %}<p class="sub">❌가 있으면 이 화면을 캡처해서 총괄에게 보내 주세요.{% if shot %} 아래 사진은 점검할 때의 크롬 화면입니다.{% endif %}</p>{% endif %}
   {% if shot %}<img src="/naver/shot?t={{ range(100000)|random }}" style="max-width:100%;border:1px solid #ddd;border-radius:6px">{% endif %}
  {% endif %}
  <form method="post" action="/naver/login" style="display:inline"><button class="btn out" {{'disabled' if naver.naver_busy}}>네이버 로그인</button></form>
@@ -57,6 +57,6 @@
  <h2>📁 프로그램 폴더</h2>
  <p><code>{{folder}}</code></p>
  <form method="post" action="/open-folder"><button class="btn gray">폴더 열기</button></form>
- <p class="sub">설정은 이 폴더의 <code>.env</code> 파일에 저장됩니다. 업데이트할 때 새 zip을 이 폴더에 풀어 덮어쓰면 됩니다.</p>
+ <p class="sub">설정은 이 폴더의 <code>.env</code> 파일에 저장됩니다. 업데이트할 때는 총괄이 알려 준 <b>최신 판</b> zip만 이 폴더에 풀어 덮어쓰세요. 옛 판을 덮으면 "승인 없이는 올리지 않음" 장치가 빠질 수 있으니, 덮어쓴 뒤 대시보드 맨 위 버전이 알려 준 판과 같은지 확인하세요.</p>
 </div>
 {% endblock %}
