@@ -155,7 +155,7 @@ def _editor(page):
             except Exception:
                 pass
         time.sleep(0.5)
-    raise RuntimeError("글쓰기 에디터를 찾지 못했습니다. [⚙ 설정] → [네이버 연결 테스트]로 원인을 확인하세요.")
+    raise RuntimeError("글쓰기 에디터를 찾지 못했습니다. 네이버 화면이 바뀌었을 수 있어요(글 올리는 중이었다면 [⚙ 설정] → [네이버 연결 테스트]로 확인, 연결 테스트 중이면 이 화면을 캡처해 총괄에게).")
 
 
 def _click_if(fr, sel, timeout=2500):
