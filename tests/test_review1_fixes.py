@@ -229,3 +229,99 @@ def test_login_cookie_not_pushed(sandbox, where):
     assert post["status"] == "draft" and post["ieum_sync"] == "실패"
     assert not any(args[0] in ("commit", "push") for args, _ in sandbox.git.calls)
     assert all("fakecookievalue" not in line for line in post["log"])
+
+
+# ---- 검증팀 1차 관찰 O1·O2 (Claude 작성)
+def test_existing_memo_line_from_other_team_does_not_block(sandbox):
+    old = sandbox.memo.read_text("utf-8") + "\nANTHROPIC_API_KEY = (설정 화면에서 넣으세요)\n"
+    sandbox.memo.write_text(old, encoding="utf-8")
+    rel = "전달메모/총괄.md"
+    real = sandbox.bridge.GIT_RUNNER
+    def git(args, cwd):
+        if args[:1] == ["show"] and args[1] == f"@{{u}}:{rel}":
+            return 0, old  # 이미 올라가 있는 남의 줄
+        return real(args, cwd)
+    sandbox.bridge.GIT_RUNNER = git
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "완료"
+
+
+def test_indented_sub_items_kept_in_prompt(sandbox):
+    sandbox.topic(fields="- 독자: 색종이 초보자\n- 꼭 들어갈 내용:\n  - 1단계: 반으로 접기\n  - 2단계: 모서리 접기\n- 넣지 말 것: 실제 내담자 이야기")
+    t = sandbox.bridge.parse_topic(sandbox.blog / "글감" / "paper-map.md")
+    assert "1단계: 반으로 접기" in t["must"] and "2단계: 모서리 접기" in t["must"]
+    assert t["avoid"] == "실제 내담자 이야기"
+
+
+# ---- Codex 5회차(검증팀 관찰 수정분) 지적 반영 (Claude 작성)
+def _remote_memo(sandbox, text):
+    real = sandbox.bridge.GIT_RUNNER
+    def git(args, cwd):
+        if args[:1] == ["show"] and args[1] == "@{u}:전달메모/총괄.md":
+            return 0, text
+        return real(args, cwd)
+    sandbox.bridge.GIT_RUNNER = git
+
+
+def test_unpushed_local_secret_line_still_blocked(sandbox):
+    remote = sandbox.memo.read_text("utf-8")
+    sandbox.memo.write_text(remote + "\nNID_AUT=fakecookievalue\n", encoding="utf-8")  # 로컬에만 있음
+    _remote_memo(sandbox, remote)
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "실패"
+    assert not any(args[0] == "push" for args, _ in sandbox.git.calls)
+
+
+def test_duplicate_of_existing_secret_line_blocked(sandbox):
+    line = "NID_SES=fakecookievalue"
+    remote = sandbox.memo.read_text("utf-8") + "\n" + line + "\n"
+    sandbox.memo.write_text(remote + line + "\n", encoding="utf-8")
+    _remote_memo(sandbox, remote)
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "실패"
+
+
+def test_indented_top_level_fields_still_read(sandbox):
+    sandbox.topic(status="투입", fields="  - 독자: 색종이 초보자\n  - 넣지 말 것: 실제 내담자 이야기")
+    p = sandbox.blog / "글감" / "paper-map.md"
+    p.write_text(p.read_text("utf-8").replace("- 상태: 투입", "  - 상태: 투입"), encoding="utf-8")
+    t = sandbox.bridge.parse_topic(p)
+    assert t["status"] == "투입" and t["avoid"] == "실제 내담자 이야기" and t["reader"] == "색종이 초보자"
+
+
+def test_indented_approval_file_read(sandbox):
+    post = sandbox.draft()
+    (sandbox.blog / "승인" / "paper-map.md").write_text(
+        " - 글: 이음랩/블로그/초안/paper-map.md\n - 상태: 승인\n - 성화 승인 시각: 2026-12-04 10:01\n - 발행 방식: 임시저장\n",
+        encoding="utf-8")
+    assert sandbox.approve(post)["status"] == "saved"
+
+
+# ---- Codex 6회차 지적 반영 (Claude 작성)
+def test_mixed_one_space_indent_fields(sandbox):
+    post = sandbox.draft()
+    (sandbox.blog / "승인" / "paper-map.md").write_text(
+        "- 글: 이음랩/블로그/초안/paper-map.md\n - 상태: 승인\n- 성화 승인 시각: 2026-12-04 10:01\n - 발행 방식: 임시저장\n",
+        encoding="utf-8")
+    assert sandbox.approve(post)["status"] == "saved"
+
+
+def test_unpushed_commit_checked_with_real_git(tmp_path, monkeypatch):
+    import subprocess, ieum_bridge as b
+    def g(*a, cwd):
+        subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+    remote, work = tmp_path / "remote.git", tmp_path / "work"
+    g("init", "-q", "--bare", str(remote), cwd=tmp_path)
+    g("clone", "-q", str(remote), str(work), cwd=tmp_path)
+    for k, v in (("user.email", "t@example.invalid"), ("user.name", "t")):
+        g("config", k, v, cwd=work)
+    memo = work / "전달메모" / "총괄.md"
+    memo.parent.mkdir()
+    memo.write_text("# 메모\n---\n", encoding="utf-8")
+    g("add", "-A", cwd=work); g("commit", "-qm", "init", cwd=work); g("push", "-q", "-u", "origin", "HEAD", cwd=work)
+    memo.write_text("# 메모\n---\nNID_AUT=fakecookievalue\n", encoding="utf-8")
+    g("commit", "-qam", "로컬에만", cwd=work)  # HEAD에는 있고 원격에는 없음
+    monkeypatch.setenv("IEUM_SETTINGS_DIR", str(work))
+    monkeypatch.setattr(b, "GIT_RUNNER", b._default_git)
+    assert "NID_AUT=fakecookievalue" in b.new_lines(memo)
+    assert b.commit_push([memo], "x", log=lambda m: None) is False
