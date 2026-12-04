@@ -62,19 +62,80 @@ def _browser(p):
     return ctx
 
 
-def login():
+def _logged_in(ctx):
+    return any(c["name"] == "NID_AUT" for c in ctx.cookies())
+
+
+def _wait_login(ctx, page, log=print, timeout=300):
+    """로그인 화면을 띄우고 사용자가 직접 로그인할 때까지 기다린다 (최대 5분)."""
+    if _logged_in(ctx):
+        return True
+    page.goto("https://nid.naver.com/nidlogin.login")
+    log("열린 크롬 창에서 네이버에 로그인해 주세요 ('로그인 상태 유지' 체크 권장). 최대 5분 기다립니다.")
+    for _ in range(timeout):
+        if _logged_in(ctx):
+            log("네이버 로그인 확인 완료")
+            time.sleep(2)
+            return True
+        time.sleep(1)
+    return False
+
+
+def login(log=print):
     with sync_playwright() as p:
         ctx = _browser(p)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto("https://nid.naver.com/nidlogin.login")
-        print("열린 브라우저에서 네이버에 로그인하세요. ('로그인 상태 유지' 체크 권장)")
-        for _ in range(600):
-            if any(c["name"] == "NID_AUT" for c in ctx.cookies()):
-                print("로그인 확인 완료! 이제 창을 닫아도 됩니다.")
-                time.sleep(3)
-                break
-            time.sleep(1)
+        ok = _wait_login(ctx, page, log)
         ctx.close()
+        return ok
+
+
+def _open_editor(ctx, page, log):
+    if not _wait_login(ctx, page, log):
+        raise RuntimeError("5분 안에 네이버 로그인이 되지 않았습니다. 다시 시도해 주세요.")
+    log("글쓰기 화면 여는 중…")
+    page.goto(f"https://blog.naver.com/{blog_id()}/postwrite", wait_until="domcontentloaded")
+    if "nidlogin" in page.url:
+        if not _wait_login(ctx, page, log):
+            raise RuntimeError("네이버 로그인이 필요합니다.")
+        page.goto(f"https://blog.naver.com/{blog_id()}/postwrite", wait_until="domcontentloaded")
+    return _editor(page)
+
+
+CHECKS = [("title", "제목 입력칸"), ("body", "본문 입력칸"), ("image_btn", "사진 버튼"),
+          ("publish_btn", "발행 버튼"), ("save_btn", "임시저장 버튼")]
+
+
+def diagnose(shot_path, log=print):
+    """글을 쓰지 않고 에디터의 필요한 요소를 찾을 수 있는지만 점검한다."""
+    result = {"login": False, "editor": False, "items": [], "url": "", "error": ""}
+    with sync_playwright() as p:
+        ctx = _browser(p)
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        try:
+            fr = _open_editor(ctx, page, log)
+            result["login"] = result["editor"] = True
+            time.sleep(2)
+            _click_if(fr, SEL["popup_cancel"])
+            _click_if(fr, SEL["help_close"], 1500)
+            for key, label in CHECKS:
+                try:
+                    found = fr.wait_for_selector(SEL[key], timeout=4000, state="attached") is not None
+                except PWTimeout:
+                    found = False
+                result["items"].append({"label": label, "key": key, "ok": found})
+        except Exception as e:
+            result["login"] = _logged_in(ctx)
+            result["error"] = str(e)
+        finally:
+            result["url"] = page.url
+            if result["editor"]:  # 글쓰기 화면이 열렸을 때만 캡처(로그인 화면은 찍지 않음)
+                try:
+                    page.screenshot(path=str(shot_path))
+                except Exception:
+                    pass
+            ctx.close()
+    return result
 
 
 def _editor(page):
@@ -87,7 +148,7 @@ def _editor(page):
             except Exception:
                 pass
         time.sleep(0.5)
-    raise RuntimeError("글쓰기 에디터를 찾지 못했습니다. 로그인 상태를 확인하세요 (python publisher.py login).")
+    raise RuntimeError("글쓰기 에디터를 찾지 못했습니다. [⚙ 설정] → [네이버 연결 테스트]로 원인을 확인하세요.")
 
 
 def _click_if(fr, sel, timeout=2500):
@@ -133,12 +194,11 @@ def publish(post, mode="draft", log=print):
     with sync_playwright() as p:
         ctx = _browser(p)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        log("글쓰기 화면 여는 중…")
-        page.goto(f"https://blog.naver.com/{blog_id()}/postwrite", wait_until="domcontentloaded")
-        if "nidlogin" in page.url:
+        try:
+            fr = _open_editor(ctx, page, log)
+        except Exception:
             ctx.close()
-            raise RuntimeError("네이버 로그인이 필요합니다: python publisher.py login")
-        fr = _editor(page)
+            raise
         time.sleep(2)
         _click_if(fr, SEL["popup_cancel"])
         _click_if(fr, SEL["help_close"], 1500)
