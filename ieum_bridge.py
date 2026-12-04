@@ -27,7 +27,7 @@ from pathlib import Path
 import config
 import store
 
-SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}|\bsk-[A-Za-z0-9]{20,}|\bsk-proj-[A-Za-z0-9_\-]{10,}|NAVER_CLIENT_SECRET\s*=\s*\S+|ANTHROPIC_API_KEY\s*=\s*\S+")
+SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}|\bsk-[A-Za-z0-9]{20,}|\bsk-proj-[A-Za-z0-9_\-]{10,}|NAVER_CLIENT_SECRET\s*=\s*\S+|NID_(?:AUT|SES)\s*[=:]\s*\S+|ANTHROPIC_API_KEY\s*=\s*\S+")
 REFUSE = "[승인 거부]"          # 거부 이유 앞에 붙는 표지(검증 채점용)
 DONE_MARKS = ("완료", "✅", "확인함", "성화 확인 완료", "✅ 완료")  # '성화 확인 완료' 칸이 이 값과 정확히 같을 때만
 ingest_lock = threading.Lock()
@@ -125,6 +125,21 @@ FIELD_KEYS = {
     "상태": "status", "독자": "reader", "핵심 메시지": "message", "꼭 들어갈 내용": "must",
     "넣지 말 것": "avoid", "참고 링크": "links", "성화 경험 메모": "memo",
 }
+
+
+def visible_text(text):
+    """코드 블록(``` · ~~~)과 HTML 주석을 뺀, 문서에 실제로 보이는 줄만."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    out, fence = [], None
+    for line in text.splitlines():
+        s = line.strip()
+        mark = s[:3] if s[:3] in ("```", "~~~") else None
+        if mark and (fence is None or fence == mark):
+            fence = None if fence else mark
+            continue
+        if fence is None:
+            out.append(line)
+    return "\n".join(out)
 
 
 def parse_fields(text):
@@ -332,7 +347,10 @@ def parse_approval(name):
     f = blog_dir() / "승인" / f"{name}.md"
     if not f.exists():
         return None
-    raw = parse_fields(f.read_text("utf-8"))
+    text = visible_text(f.read_text("utf-8"))
+    raw = parse_fields(text)
+    if len(re.findall(r"^\s*-\s*상태\s*[:：]", text, flags=re.M)) != 1:
+        raw["상태"] = "상태 칸이 하나가 아님"
     when = raw.get("성화 승인 시각", "")
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*(\(성화 말[:：].*\))?\s*", when.strip())
     when_ok = ""
@@ -371,7 +389,7 @@ def confirmed_count():
     f = blog_dir() / "발행기록.md"
     if not f.exists():
         return 0
-    lines = f.read_text("utf-8").splitlines()
+    lines = visible_text(f.read_text("utf-8")).splitlines()
     span = record_table(lines)
     if not span:
         return 0
@@ -383,7 +401,7 @@ def confirmed_count():
         ok = row.get("성화 확인 완료", "")
         topic = row.get("글감 파일", "")
         if how == "임시저장" and ok in DONE_MARKS and topic:
-            seen.add(topic)
+            seen.add(topic.strip().lower())
     return len(seen)
 
 
