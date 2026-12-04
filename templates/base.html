@@ -25,7 +25,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;borde
 .ph{background:#f0f0f0;border:2px dashed #ccc;padding:24px;text-align:center;color:#888;border-radius:6px}
 @media(max-width:800px){.row{flex-direction:column}}
 </style></head><body>
-<header><a href="/"><b>●</b> 블로그 오토파일럿</a><span class="sub">blog.naver.com/{{BLOG_ID}}</span><span class="sub" style="margin-left:auto">버전 1.5</span><a href="/settings" class="btn out">⚙ 설정</a></header>
+<header><a href="/"><b>●</b> 블로그 오토파일럿</a><span class="sub">blog.naver.com/{{BLOG_ID}}</span><span class="sub" style="margin-left:auto">버전 {{VERSION}}</span><a href="/settings" class="btn out">⚙ 설정</a></header>
 <main>
 {% with m = get_flashed_messages() %}{% for x in m %}<div class="flash">{{x}}</div>{% endfor %}{% endwith %}
 {% if not key_ok and request.path != '/settings' %}<div class="warn">⚠️ Claude API 키가 아직 등록되지 않았습니다. <a href="/settings"><b>[⚙ 설정]에서 키 붙여넣기 →</b></a></div>{% endif %}

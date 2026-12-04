@@ -1,0 +1,10 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>업데이트 중</title>
+<style>body{font-family:-apple-system,"Malgun Gothic",sans-serif;background:#f5f6f8;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+.box{background:#fff;border:1px solid #e3e5e8;border-radius:12px;padding:32px 40px;text-align:center;max-width:460px}b{color:#03c75a}</style></head>
+<body><div class="box"><h2>⏳ 버전 <b>{{version}}</b>(으)로 업데이트 중</h2>
+<p>파일 {{changed}}개를 바꿨고, 프로그램을 다시 시작하고 있습니다.</p>
+<p id="m" style="color:#777">잠시만 기다려 주세요…</p></div>
+<script>
+let n=0;const t=setInterval(async()=>{n++;try{const r=await fetch('/settings',{cache:'no-store'});if(r.ok&&n>2){clearInterval(t);location.href='/settings';}}catch(e){}
+if(n>40){clearInterval(t);document.getElementById('m').innerText='자동으로 열리지 않으면 바탕화면 아이콘으로 다시 실행해 주세요.';}},1000);
+</script></body></html>

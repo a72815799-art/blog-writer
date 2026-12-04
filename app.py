@@ -5,6 +5,7 @@ from markupsafe import Markup
 import markdown as md
 import store, trends, images
 import os, platform, subprocess
+from pathlib import Path
 import config
 from config import DATA, IMAGES_DIR, BASE, AUTO_DRAFT, AUTO_DRAFT_HOUR, AUTO_DRAFT_COUNT
 
@@ -12,7 +13,8 @@ app = Flask(__name__)
 app.secret_key = "local-only"
 TOPICS_FILE = DATA / "topics.json"
 publish_lock = threading.Lock()
-state = {"topics_busy": False}
+state = {"topics_busy": False, "naver_busy": False, "naver_msg": "", "naver_result": None}
+DIAG_SHOT = DATA / "naver_check.png"
 
 
 def bg(fn, *a):
@@ -101,6 +103,23 @@ def job_publish(pid, mode):
             traceback.print_exc()
 
 
+def job_naver(kind):
+    import publisher
+    state.update(naver_busy=True, naver_msg="크롬 창을 여는 중…", naver_result=None)
+    say = lambda m: state.update(naver_msg=m)
+    try:
+        if kind == "login":
+            ok = publisher.login(log=say)
+            state["naver_msg"] = "네이버 로그인 완료 ✅" if ok else "로그인이 확인되지 않았습니다. 다시 시도해 주세요."
+        else:
+            state["naver_result"] = publisher.diagnose(DIAG_SHOT, log=say)
+            state["naver_msg"] = "점검 완료"
+    except Exception as e:
+        state["naver_msg"] = f"오류: {e}"
+    finally:
+        state["naver_busy"] = False
+
+
 def auto_draft_loop():
     """매일 지정 시각에 추천 주제로 초안 자동 생성 (발행은 반드시 승인 후)."""
     last = None
@@ -133,7 +152,7 @@ def render_body(post):
 @app.context_processor
 def ctx():
     return {"STATUSES": store.STATUSES, "BLOG_ID": config.blog_id(), "gpt_ok": images.available(),
-            "key_ok": config.env("ANTHROPIC_API_KEY").startswith("sk-")}
+            "key_ok": config.env("ANTHROPIC_API_KEY").startswith("sk-"), "VERSION": config.VERSION}
 
 
 SECRET = {"ANTHROPIC_API_KEY", "NAVER_CLIENT_SECRET", "OPENAI_API_KEY"}
@@ -159,7 +178,45 @@ def settings():
         result = ("ok", "저장 완료! Claude API 키 연결 확인 성공 ✅") if not err else ("err", "저장했지만 키 확인 실패: " + err)
     cur = {k: config.env(k) for k in config.EDITABLE}
     shown = {k: (mask(v) if k in SECRET else v) for k, v in cur.items()}
-    return render_template("settings.html", cur=shown, result=result, folder=str(BASE), env_file=str(config.ENV_FILE))
+    return render_template("settings.html", cur=shown, result=result, folder=str(BASE), env_file=str(config.ENV_FILE),
+                           naver=state, shot=DIAG_SHOT.exists(), busy=state["naver_busy"])
+
+
+@app.post("/naver/<kind>")
+def naver(kind):
+    if kind in ("login", "test") and not state["naver_busy"] and not publish_lock.locked():
+        bg(job_naver, kind)
+    return redirect(url_for("settings") + "#naver")
+
+
+@app.route("/naver/shot")
+def naver_shot():
+    return send_from_directory(DATA, DIAG_SHOT.name, max_age=0)
+
+
+@app.post("/update")
+def update():
+    import updater, tempfile
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash("업데이트 zip 파일을 선택해 주세요.")
+        return redirect(url_for("settings") + "#update")
+    if state["naver_busy"] or publish_lock.locked() or any(p.get("status") in ("generating", "publishing") for p in store.all_posts()):
+        flash("지금 진행 중인 작업(글 작성·발행)이 끝난 뒤에 업데이트해 주세요.")
+        return redirect(url_for("settings") + "#update")
+    tmp = Path(tempfile.gettempdir()) / "blog_autopilot_update.zip"
+    f.save(tmp)
+    try:
+        version, changed, req_changed = updater.apply_zip(tmp)
+        if req_changed:
+            updater.install_requirements()
+    except updater.UpdateError as e:
+        flash(f"업데이트 실패: {e}")
+        return redirect(url_for("settings") + "#update")
+    finally:
+        tmp.unlink(missing_ok=True)
+    updater.restart()
+    return render_template("updating.html", version=version, changed=changed)
 
 
 @app.post("/open-folder")
@@ -317,6 +374,11 @@ def port_busy(port):
 
 if __name__ == "__main__":
     import webbrowser
+    if os.environ.pop("BLOG_WAIT_PORT", ""):
+        for _ in range(30):  # 업데이트 재시작: 이전 프로그램이 끝날 때까지 대기
+            if not port_busy(PORT):
+                break
+            time.sleep(0.5)
     if port_busy(PORT):
         print("\n[오류] 이전 프로그램이 아직 켜져 있어 시작할 수 없습니다.")
         print("       PC를 다시 시작한 뒤 바탕화면 아이콘으로 실행해 주세요.\n")
@@ -324,6 +386,8 @@ if __name__ == "__main__":
     if AUTO_DRAFT:
         bg(auto_draft_loop)
     url = f"http://127.0.0.1:{PORT}"
+    print(f"블로그 오토파일럿 버전 {config.VERSION} 실행 중 - 이 창을 닫으면 프로그램이 종료됩니다.")
     print("대시보드:", url)
-    threading.Timer(2.0, lambda: webbrowser.open(url)).start()
+    if not os.environ.pop("BLOG_NO_BROWSER", ""):
+        threading.Timer(2.0, lambda: webbrowser.open(url)).start()
     app.run(host="127.0.0.1", port=PORT, debug=False)
