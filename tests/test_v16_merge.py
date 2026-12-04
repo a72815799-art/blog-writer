@@ -1,0 +1,305 @@
+import os
+import re
+from importlib.util import find_spec
+from threading import Event, Lock, Thread
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from test_ieum_workflow import assert_no_browser, assert_refused, set_dashboard_approval
+
+
+@pytest.fixture
+def v16(sandbox, monkeypatch):
+    app = sandbox.app
+    monkeypatch.setattr(app, "state", app.state.copy())
+    monkeypatch.setattr(app, "publish_lock", Lock())
+    monkeypatch.setattr(app, "DATA", sandbox.data)
+    monkeypatch.setattr(app, "DIAG_SHOT", sandbox.data / "naver_check.png")
+    wait_login = sandbox.publisher._wait_login
+    monkeypatch.setattr(
+        sandbox.publisher, "_wait_login",
+        lambda ctx, page, log: wait_login(ctx, page, log, timeout=2),
+    )
+    return sandbox
+
+
+def log_in_during_wait(v16, monkeypatch):
+    def sleep(seconds):
+        if seconds == 1:
+            assert v16.naver.login_pages == 1
+            v16.naver.logged_in = True
+
+    monkeypatch.setattr(v16.publisher.time, "sleep", sleep)
+
+
+@pytest.mark.parametrize("scenario, expected, login_pages", [
+    ("cookie-present", True, 0),
+    ("cookie-arrives", True, 1),
+    ("timeout", False, 1),
+])
+def test_wait_login(v16, monkeypatch, scenario, expected, login_pages):
+    v16.naver.logged_in = scenario == "cookie-present"
+    if scenario == "cookie-arrives":
+        log_in_during_wait(v16, monkeypatch)
+    ctx = SimpleNamespace(cookies=v16.naver.cookies)
+    assert v16.publisher._wait_login(ctx, v16.naver.page, Mock()) is expected
+    assert v16.naver.login_pages == login_pages
+
+
+@pytest.mark.parametrize("scenario", ["already-logged-in", "login-during-test", "timeout"])
+def test_connection_diagnosis(v16, monkeypatch, scenario):
+    naver = v16.naver
+    naver.logged_in = scenario == "already-logged-in"
+    if scenario == "login-during-test":
+        log_in_during_wait(v16, monkeypatch)
+    log = Mock()
+    click = Mock(wraps=naver.page.click)
+    type_text = Mock(wraps=naver.page.keyboard.type)
+    press = Mock()
+    screenshot = Mock()
+    monkeypatch.setattr(naver.page, "click", click)
+    monkeypatch.setattr(naver.page.keyboard, "type", type_text)
+    monkeypatch.setattr(naver.page.keyboard, "press", press)
+    monkeypatch.setattr(naver.page, "screenshot", screenshot, raising=False)
+
+    result = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=log)
+
+    assert naver.opened == 1
+    assert naver.login_pages == (0 if scenario == "already-logged-in" else 1)
+    if scenario != "already-logged-in":
+        assert any("로그인해 주세요" in call.args[0] for call in log.call_args_list)
+    if scenario == "timeout":
+        assert result["login"] is result["editor"] is False
+        assert result["items"] == []
+        assert "5분 안에 네이버 로그인이 되지 않았습니다" in result["error"]
+        screenshot.assert_not_called()
+    else:
+        assert result["login"] is result["editor"] is True
+        assert not result["error"]
+        assert len(result["items"]) == 5
+        assert {item["key"]: item["ok"] for item in result["items"]} == dict.fromkeys(
+            ("title", "body", "image_btn", "publish_btn", "save_btn"), True,
+        )
+        screenshot.assert_called_once_with(path=str(v16.app.DIAG_SHOT))
+        assert naver.page.url.endswith("/postwrite")
+    click.assert_not_called()
+    type_text.assert_not_called()
+    press.assert_not_called()
+    assert naver.html == []
+    assert naver.clicks == (0, 0, 0)
+
+
+@pytest.mark.parametrize("missing, reason", [
+    ("approval-file", "총괄 승인 파일이 아직 없어요"),
+    ("dashboard-approval", "대시보드 승인이 없거나"),
+    ("body-changed", "승인 뒤 글이 바뀌었어요"),
+])
+def test_unapproved_publish_never_opens_login(v16, missing, reason):
+    post = v16.draft()
+    v16.naver.logged_in = False
+    if missing != "approval-file":
+        v16.approval()
+    if missing == "dashboard-approval":
+        # Exercise the guard even if an inconsistent status reaches the job.
+        post["status"] = "approved"
+    else:
+        set_dashboard_approval(v16, post)
+    if missing == "body-changed":
+        post["body"] += "\n\n승인 뒤 수정한 문단입니다."
+    v16.store.save(post)
+
+    v16.app.job_publish(post["id"], "publish")
+
+    assert_refused(v16.store.get(post["id"]), reason)
+    assert_no_browser(v16)
+    assert v16.naver.login_pages == 0
+
+
+def test_approved_publish_waits_for_login_and_uses_guard_mode(v16, monkeypatch):
+    post = v16.draft()
+    v16.approval()
+    set_dashboard_approval(v16, post)
+    v16.naver.logged_in = False
+    log_in_during_wait(v16, monkeypatch)
+    guard = Mock(wraps=v16.bridge.guard)
+    monkeypatch.setattr(v16.bridge, "guard", guard)
+
+    v16.app.job_publish(post["id"], "publish")
+
+    guard.assert_called_once()
+    assert guard.call_args.args[1] == "publish"
+    saved = v16.store.get(post["id"])
+    assert saved["status"] == "saved"
+    assert saved["ieum_mode"] == "draft"
+    assert v16.naver.opened == v16.naver.login_pages == 1
+    assert v16.naver.clicks == (1, 0, 0)
+
+
+@pytest.mark.parametrize("kind", ["test", "login"])
+def test_naver_route_ignores_request_while_publish_lock_is_held(v16, monkeypatch, kind):
+    bg = Mock()
+    monkeypatch.setattr(v16.app, "bg", bg)
+    before = v16.app.state.copy()
+
+    with v16.app.publish_lock:
+        assert v16.client.post(f"/naver/{kind}").status_code == 302
+        assert v16.app.publish_lock.locked()
+
+    bg.assert_not_called()
+    assert v16.app.state == before
+    assert_no_browser(v16)
+    assert v16.naver.login_pages == 0
+
+
+@pytest.mark.parametrize("kind", ["test", "login"])
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "exception"])
+def test_naver_route_deduplicates_and_unlocks_for_retry(v16, monkeypatch, kind, fails):
+    jobs = []
+    monkeypatch.setattr(v16.app, "bg", lambda fn, *args: jobs.append((fn, args)))
+    operation = "diagnose" if kind == "test" else "login"
+    real_operation = getattr(v16.publisher, operation)
+    call = Mock(wraps=real_operation)
+    if fails:
+        call.side_effect = RuntimeError("크롬 창이 닫혔습니다")
+    monkeypatch.setattr(v16.publisher, operation, call)
+    url = f"/naver/{kind}"
+    other_url = "/naver/login" if kind == "test" else "/naver/test"
+    v16.naver.logged_in = kind == "test"
+    if kind == "login":
+        log_in_during_wait(v16, monkeypatch)
+
+    for path in (url, url, other_url):
+        assert v16.client.post(path).status_code == 302
+    [(job, args)] = jobs
+    assert args == (kind,)
+    assert v16.app.state["naver_busy"] is True
+    assert v16.app.publish_lock.locked()
+
+    job(*args)
+
+    call.assert_called_once()
+    assert v16.app.state["naver_busy"] is False
+    assert not v16.app.publish_lock.locked()
+    expected = "점검 완료" if kind == "test" else "네이버 로그인 완료 ✅"
+    if fails:
+        assert "크롬 창이 닫혔습니다" in v16.app.state["naver_msg"]
+    else:
+        assert v16.app.state["naver_msg"] == expected
+        assert v16.naver.opened == 1
+        assert v16.naver.login_pages == (1 if kind == "login" else 0)
+
+    call.side_effect = None
+    assert v16.client.post(url).status_code == 302
+    assert len(jobs) == 2
+    retry, retry_args = jobs[-1]
+    retry(*retry_args)
+    assert call.call_count == 2
+    assert v16.app.state["naver_msg"] == expected
+    assert v16.app.state["naver_busy"] is False
+    assert not v16.app.publish_lock.locked()
+
+
+def test_approval_waits_for_connection_test(v16, monkeypatch):
+    post = v16.draft()
+    v16.approval()
+    jobs = []
+    monkeypatch.setattr(v16.app, "bg", lambda fn, *args: jobs.append((fn, args)))
+    assert v16.client.post("/naver/test").status_code == 302
+    assert v16.approve(post)["status"] == "approved"
+    [(diagnose, diag_args), (publish, publish_args)] = jobs
+    finished = Event()
+    errors = []
+
+    def run_publish():
+        try:
+            publish(*publish_args)
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    worker = Thread(target=run_publish, daemon=True)
+    worker.start()
+    try:
+        assert not finished.wait(0.05)
+        assert v16.naver.opened == 0
+    finally:
+        diagnose(*diag_args)
+        worker.join(timeout=5)
+
+    assert finished.is_set()
+    assert errors == []
+    assert v16.store.get(post["id"])["status"] == "saved"
+    assert v16.naver.opened == 2
+    assert v16.naver.clicks == (1, 0, 0)
+
+
+def test_diagnose_explains_login_redirect_with_stale_cookie(v16, monkeypatch):
+    naver = v16.naver
+    naver.logged_in = True
+    screenshot = Mock()
+    monkeypatch.setattr(naver.page, "screenshot", screenshot, raising=False)
+
+    def redirect_to_login(url, **kwargs):
+        naver.goto("https://nid.naver.com/nidlogin.login", **kwargs)
+
+    def editor_unavailable(page):
+        raise RuntimeError("글쓰기 에디터를 찾지 못했어요.")
+
+    monkeypatch.setattr(naver.page, "goto", redirect_to_login)
+    monkeypatch.setattr(v16.publisher, "_editor", editor_unavailable)
+    result = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=Mock())
+
+    assert result["editor"] is False
+    screenshot.assert_not_called()
+    assert "네이버 로그인이 필요합니다" in result["error"]
+
+
+def test_connection_result_and_capture_use_sandbox(v16, monkeypatch):
+    def screenshot(*, path):
+        assert path == str(v16.app.DIAG_SHOT)
+        v16.app.DIAG_SHOT.write_bytes(b"fake screenshot")
+
+    monkeypatch.setattr(v16.naver.page, "screenshot", screenshot, raising=False)
+    assert v16.client.post("/naver/test").status_code == 302
+    settings = v16.client.get("/settings").get_data(as_text=True)
+    assert 'src="/naver/shot?' in settings
+    assert os.environ["ANTHROPIC_API_KEY"] not in settings
+    shot = v16.client.get("/naver/shot")
+    assert shot.status_code == 200
+    assert shot.data == b"fake screenshot"
+    shot.close()
+
+
+def test_updater_removed(v16):
+    assert v16.client.post("/update").status_code in (404, 405)
+    assert find_spec("updater") is None
+    assert "업데이트 설치" not in v16.client.get("/settings").get_data(as_text=True)
+
+
+def test_dashboard_version_comes_from_config(v16, monkeypatch):
+    config = v16.app.config
+    assert config.VERSION == "1.6"
+    assert f"버전 {config.VERSION}" in v16.client.get("/").get_data(as_text=True)
+    monkeypatch.setattr(config, "VERSION", "test-version")
+    assert "버전 test-version" in v16.client.get("/").get_data(as_text=True)
+
+
+def test_settings_refreshes_only_while_naver_job_is_pending(v16, monkeypatch):
+    refresh = re.compile(r"<script>[^<]*location\.reload\(\)[^<]*</script>")
+    jobs = []
+    monkeypatch.setattr(v16.app, "bg", lambda fn, *args: jobs.append((fn, args)))
+    assert not refresh.search(v16.client.get("/settings").get_data(as_text=True))
+
+    assert v16.client.post("/naver/test").status_code == 302
+    pending = v16.client.get("/settings").get_data(as_text=True)
+    assert "크롬 창을 여는 중" in pending
+    assert refresh.search(pending)
+
+    [(job, args)] = jobs
+    job(*args)
+    done = v16.client.get("/settings").get_data(as_text=True)
+    assert "점검 완료" in done
+    assert not refresh.search(done)

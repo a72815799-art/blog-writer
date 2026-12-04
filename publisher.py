@@ -99,6 +99,8 @@ def _open_editor(ctx, page, log):
         if not _wait_login(ctx, page, log):
             raise RuntimeError("네이버 로그인이 필요합니다.")
         page.goto(f"https://blog.naver.com/{blog_id()}/postwrite", wait_until="domcontentloaded")
+        if "nidlogin" in page.url:  # 쿠키는 남았지만 로그인이 풀린 경우: 멈추지 않고 안내
+            raise RuntimeError("네이버 로그인이 필요합니다. [⚙ 설정] → [네이버 로그인]으로 다시 로그인해 주세요.")
     return _editor(page)
 
 
