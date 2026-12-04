@@ -229,3 +229,25 @@ def test_login_cookie_not_pushed(sandbox, where):
     assert post["status"] == "draft" and post["ieum_sync"] == "실패"
     assert not any(args[0] in ("commit", "push") for args, _ in sandbox.git.calls)
     assert all("fakecookievalue" not in line for line in post["log"])
+
+
+# ---- 검증팀 1차 관찰 O1·O2 (Claude 작성)
+def test_existing_memo_line_from_other_team_does_not_block(sandbox):
+    old = sandbox.memo.read_text("utf-8") + "\nANTHROPIC_API_KEY = (설정 화면에서 넣으세요)\n"
+    sandbox.memo.write_text(old, encoding="utf-8")
+    rel = "전달메모/총괄.md"
+    real = sandbox.bridge.GIT_RUNNER
+    def git(args, cwd):
+        if args[:1] == ["show"] and args[1] == f"HEAD:{rel}":
+            return 0, old  # 이미 올라가 있는 남의 줄
+        return real(args, cwd)
+    sandbox.bridge.GIT_RUNNER = git
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "완료"
+
+
+def test_indented_sub_items_kept_in_prompt(sandbox):
+    sandbox.topic(fields="- 독자: 색종이 초보자\n- 꼭 들어갈 내용:\n  - 1단계: 반으로 접기\n  - 2단계: 모서리 접기\n- 넣지 말 것: 실제 내담자 이야기")
+    t = sandbox.bridge.parse_topic(sandbox.blog / "글감" / "paper-map.md")
+    assert "1단계: 반으로 접기" in t["must"] and "2단계: 모서리 접기" in t["must"]
+    assert t["avoid"] == "실제 내담자 이야기"

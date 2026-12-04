@@ -83,6 +83,17 @@ def pull():
     return code == 0
 
 
+def new_lines(f):
+    """올라갈 파일에서 이번에 새로 들어가는 줄만(이미 올라가 있는 남의 줄은 검사하지 않음)."""
+    text = f.read_text("utf-8", errors="replace")
+    rel = str(Path(f).relative_to(settings_dir())).replace("\\", "/")
+    code, old = run_git("show", f"HEAD:{rel}")
+    if code != 0 or not old:
+        return text
+    have = set(old.splitlines())
+    return "\n".join(l for l in text.splitlines() if l not in have)
+
+
 def commit_push(paths, message, log=print, tries=3):
     """정해진 파일만 커밋하고 push. 실패해도 예외를 내지 않고 False를 돌려준다."""
     rel = [str(Path(p).relative_to(settings_dir())).replace("\\", "/") for p in paths if Path(p).exists()]
@@ -93,7 +104,7 @@ def commit_push(paths, message, log=print, tries=3):
         p = Path(p)
         files = [p] if p.is_file() else (list(p.rglob("*.md")) if p.is_dir() else [])
         for f in files:
-            body = f.read_text("utf-8", errors="replace")
+            body = new_lines(f)
             if SECRET_RE.search(body) or any(v in body for v in configured_secrets()):
                 log(f"올리지 않음: {f.name}에 키처럼 보이는 글자가 있어요(값은 기록하지 않음). 확인 후 지워 주세요.")
                 return False
@@ -146,12 +157,13 @@ def parse_fields(text):
     """'- 이름: 값' 줄들을 읽는다. 이름 뒤 괄호 설명은 무시. 값이 다음 줄로 이어지면 붙인다."""
     out, last = {}, None
     for line in text.splitlines():
-        m = re.match(r"^\s*-\s*([^:：(]+?)\s*(\([^)]*\))?\s*[:：]\s*(.*)$", line)
+        if last and line.startswith(("  ", "\t")) and line.strip():  # 들여쓴 줄(하위 목록 포함)은 앞 항목에 이어 붙임
+            out[last] = (out[last] + "\n" + line.strip()).strip()
+            continue
+        m = re.match(r"^-\s*([^:：(]+?)\s*(\([^)]*\))?\s*[:：]\s*(.*)$", line)
         if m:
             last = m.group(1).strip()
             out[last] = m.group(3).strip()
-        elif last and line.startswith(("  ", "\t")) and line.strip():
-            out[last] = (out[last] + "\n" + line.strip()).strip()
         elif line.startswith("#"):
             last = None
     return out
