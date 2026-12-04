@@ -123,7 +123,7 @@ def _upload_image(page, fr, path):
     page.keyboard.press("End")
 
 
-def publish(post, mode="publish", log=print):
+def publish(post, mode="draft", log=print):
     """mode='publish' 바로 발행 / 'draft' 네이버 임시저장만 (발행 버튼은 직접 클릭)."""
     import ieum_bridge
     mode = ieum_bridge.guard(post, mode, log)  # 대시보드 승인 + 총괄 승인 파일, 둘 다 없으면 거부

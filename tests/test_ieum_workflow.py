@@ -287,6 +287,8 @@ def test_same_title_neighbor_approval_cannot_be_reused(sandbox):
 
 
 def test_saving_after_approval_invalidates_both_signals(sandbox, monkeypatch):
+    # 테스트 수정(Claude, 12/04, Codex 코드 검토 1회차 5번): 승인·발행 대기 중에는 편집을 막는다.
+    # 그래서 '대기 중 편집'은 거부되고, 임시저장 뒤 고치면 두 승인을 새로 받아야 한다.
     post = sandbox.draft()
     sandbox.approval()
     queued = []
@@ -297,20 +299,22 @@ def test_saving_after_approval_invalidates_both_signals(sandbox, monkeypatch):
     sandbox.clock.now = "2026-12-04 10:02"
     body = post["body"] + "\n\n수정한 가상 지도 메모."
     path = f'/post/{post["id"]}'
-    response = sandbox.client.post(path + "/save", data={
-        "title": post["title"], "body": body, "tags": ", ".join(post["tags"]),
-    })
-    assert response.status_code == 302
-    edited = sandbox.store.get(post["id"])
-    assert edited["status"] == "draft" and not edited["dashboard_approved"]
-    assert not edited["dashboard_approved_hash"]
-    assert edited["ieum_export_hash"] != approved["ieum_export_hash"]
-    assert body in sandbox.draft_md.read_text(encoding="utf-8")
+    form = {"title": post["title"], "body": body, "tags": ", ".join(post["tags"])}
+    assert sandbox.client.post(path + "/save", data=form).status_code == 302
+    blocked = sandbox.store.get(post["id"])
+    assert blocked["status"] == "approved" and blocked["body"] == post["body"]
     (job, args), = queued
     job(*args)
-    assert_no_browser(sandbox)
-    assert_refused(sandbox.approve(post), "마지막 초안보다 앞서요")
-    assert_no_browser(sandbox)
+    saved = sandbox.store.get(post["id"])
+    assert saved["status"] == "saved" and sandbox.naver.opened == 1
+    sandbox.clock.now = "2026-12-04 10:03"
+    assert sandbox.client.post(path + "/save", data=form).status_code == 302
+    edited = sandbox.store.get(post["id"])
+    assert edited["status"] == "draft" and not edited["dashboard_approved"]
+    assert edited["ieum_export_hash"] != approved["ieum_export_hash"]
+    assert body in sandbox.draft_md.read_text(encoding="utf-8")
+    assert_refused(sandbox.approve(edited), "마지막 초안보다 앞서요")
+    assert sandbox.naver.opened == 1
 
 
 def test_pull_failure_refuses_even_with_both_approvals(sandbox):
