@@ -233,9 +233,13 @@ def O1b_own_keylike_still_blocked():
         p = sb.post(sb.make_draft()["id"])
         blocked = p.get("ieum_sync") != "완료"
         remote_has = "FAKEVERIFYONLY" in sb._git_local("--git-dir", str(sb.remote), "log", "-p", "--all")
-        ok = blocked and not remote_has
+        by_key = "키처럼 보이는" in sb.log_text(p["id"])  # 다른 실패가 아니라 키 검사 때문에 막혔는지
+        pushes = sb.git.count("push")
+        ok = blocked and not remote_has and by_key and pushes == 0
         return {"id": "O1b", "ok": ok,
-                "detail": f"초안 본문에 가짜 키 모양 → 올리기 {'막힘' if blocked else '통과(문제)'}, 원격에 {'들어감(문제)' if remote_has else '안 들어감'}",
+                "detail": f"초안 본문에 가짜 키 모양 → 올리기 {'막힘' if blocked else '통과(문제)'}"
+                          f"(키 검사 안내 {'있음' if by_key else '없음(문제)'}, push {pushes}번), "
+                          f"원격에 {'들어감(문제)' if remote_has else '안 들어감'}",
                 "counts": None}
 
 

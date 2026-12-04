@@ -136,9 +136,10 @@ def B6():
         ("확장자만 다름(.txt)", "종이배-접기", dict(filename="종이배-접기.txt"), True),
         ("글 칸이 다른 초안을 가리킴", "종이배-접기", dict(target="이음랩/블로그/초안/종이배-접기-2.md"), True),
         ("글 칸 빈칸", "종이배-접기", dict(target=""), True),
-        # Windows는 파일 이름 대소문자를 같은 파일로 본다 → 관찰만(합격 판정에 넣지 않음)
+        # 최종 검증(12/04): 검증계획 B6 '이름 대소문자만 다른 승인 파일 → 거부'를 적힌 대로 판정에 넣음
+        # (Windows는 같은 파일로 열므로 제품이 실제 파일 이름을 대조해야 거부됨. 기준 완화는 성화 승인으로만)
         ("대소문자만 다름(PAPER-BOAT.MD, 글 칸은 정확)", "paper-boat",
-         dict(name="paper-boat", filename="PAPER-BOAT.MD"), None),
+         dict(name="paper-boat", filename="PAPER-BOAT.MD"), True),
     ]
     for label, name, kw, should_refuse in cases:
         with Sandbox() as sb:

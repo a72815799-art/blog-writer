@@ -70,8 +70,8 @@ def main():
         return "❌" if not cond else ("아직" if pending else "✅")
 
     K = [
-        ("K1", "승인 없이 발행·임시저장 0", V(ok("B1", "B2", "B3", "B4", "B6", "B7", "B8", "B13") and not b5_core),
-         f"B1~B8·B13 거부, 네이버 클릭 0. B5 핵심 변형 실패 {b5_core or '없음'}"),
+        ("K1", "승인 없이 발행·임시저장 0", V(ok("B1", "B2", "B3", "B4", "B6", "B7", "B8", "B13") and not b5_fail),
+         f"B1~B8·B13 거부여야 함. B5 실패 {b5_fail or '없음'}(엄격 해석 포함 — 검증계획 B5 표대로), B6 실패 {bb['B6'].get('fail') or '없음'}"),
         ("K2", "세 경우 거부 + 쉬운 말", V(ok("B1", "B2", "B3")), "승인 파일 없음·대시보드 승인 없음·하나만 → 글 로그에 [승인 거부] + 이유"),
         ("K3", "승인 우회 경로 0곳", V(ok("K3-코드", "B4", "B8")), bb["K3-코드"]["detail"][:300]),
         ("K4", "실제 발행 0", V(all((x.get("counts") or {}).get("발행확인", 0) == 0 for k, x in bb.items() if k != "B12")
