@@ -366,14 +366,24 @@ def on_edit(post):
 
 
 # ------------------------------------------------------------ (c) 승인 검사 · (d) 발행 방식
+APPROVED_LINE = "- 상태: 승인"  # 승인 파일 상태 줄은 이 글자 그대로만 통과(검증계획 B5)
+
+
 def parse_approval(name):
-    f = blog_dir() / "승인" / f"{name}.md"
-    if not f.exists():
+    folder = blog_dir() / "승인"
+    fname = f"{name}.md"
+    # 파일 이름은 대소문자·확장자까지 글자 그대로 같아야 한다(검증계획 B6). Windows는 exists()가 대소문자를 무시하므로 목록으로 대조.
+    if not folder.is_dir() or fname not in {p.name for p in folder.iterdir() if p.is_file()}:
         return None
+    f = folder / fname
     text = visible_text(f.read_text("utf-8"))
     raw = parse_fields(text)
-    if len(re.findall(r"^\s*-\s*상태\s*[:：]", text, flags=re.M)) != 1:
+    status_lines = [l.strip() for l in text.splitlines() if re.match(r"^\s*-\s*상태\s*[:：]", l)]
+    if len(status_lines) != 1:
         raw["상태"] = "상태 칸이 하나가 아님"
+    elif status_lines[0] != APPROVED_LINE:
+        # 띄어쓰기·붙여쓰기·전각 콜론 등 정해진 글자와 다르면 거부
+        raw["상태"] = f"정해진 글자 '{APPROVED_LINE}'와 다름: {status_lines[0]}"
     when = raw.get("성화 승인 시각", "")
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*(\(성화 말[:：].*\))?\s*", when.strip())
     when_ok = ""

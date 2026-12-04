@@ -326,6 +326,9 @@ def post_image(pid, marker):
 def post_approve(pid):
     import publisher
     post = store.get(pid)
+    if not post:
+        flash("없는 글이에요. 목록에서 다시 골라 주세요.")
+        return redirect(url_for("index"))
     if publisher.unfilled_placeholders(post):
         flash("'[직접 경험 추가 …]' 자리를 채우거나 지운 뒤 승인해 주세요.")
         return redirect(url_for("post_view", pid=pid))
@@ -340,7 +343,7 @@ def post_approve(pid):
     post["dashboard_approved_hash"] = ieum_bridge.content_hash(post)
     store.log(post, f"대시보드 승인 ({'바로 발행 요청' if mode == 'publish' else '네이버 임시저장'}) — 총괄 승인 파일 확인 뒤 진행")
     bg(job_publish, pid, mode)
-    flash("승인 완료. 크롬 창이 열리며 자동 입력이 진행됩니다. 창을 건드리지 마세요.")
+    flash("대시보드 승인을 받았어요. 총괄 승인 파일을 확인한 뒤, 확인되면 크롬 창이 열려 자동 입력이 진행돼요(창을 건드리지 마세요). 결과는 아래 작업 기록에서 보세요.")
     return redirect(url_for("post_view", pid=pid))
 
 
