@@ -2,6 +2,9 @@
 
 결과물 3종: docs/실행방법.md · docs/매뉴얼.md + docs/매뉴얼.pdf · docs/progress/최종보고.md (복사본: 문서\이음랩\blog-writer\)
 
+2026-12-04 18:59 멈춘 이유: 성화 "마무리". 검증 요청은 우체통(전달메모/검증팀.md 18:58)에 넣었고 검증팀 하위 세션은 아직 띄우지 않음 — 다음 대화에서 blog-writer-verify 작업트리로 기억 없는 검증팀을 띄워 최종 검증부터.
+다음 할 일: ① 검증팀 최종 검증(verify에 main 합치기 → 테스트·verify/run_all.py → 처음 쓰는 사람 점검 → docs/verify/검증보고_blog-writer-1.md) ② 합격이면 총괄.md 결과 한 줄 + 문서\이음랩\blog-writer 다시 복사 ③ blog-writer-2(v1.6 브랜치 합치기). 개발실 다른 일: 이음랩-1은 대화창 "이음랩-1 공개 진행" 대기, 구구단은 C:\projects\_to_delete\gugudan-11-15를 성화가 지우면 끝.
+
 검증 요청: blog-writer-1 4746f29 이후 main 최신(실제 점검 반영)
 
 ## 2026-12-04 18:56
