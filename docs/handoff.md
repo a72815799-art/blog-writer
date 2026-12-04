@@ -1,5 +1,8 @@
 # 블로그 콘텐츠팀 연결 인계 메모
-검증 요청: blog-writer-1 재검증 d7e575a
+검증 요청: blog-writer-1 재검증2 ef0adda
+
+## 2026-12-04 23:55 (개발실-blog-writer)
+- 재검증(d7e575a) 결과 K1 ✅, K21 ❌(문서 2곳) → 매뉴얼 5분 점검 3·4번·'이럴 땐' 표에 "콘텐츠팀 글감에서 온 글이 아니라…" 문구, 실행방법에 pytest 먼저 설치 안내(requirements.txt엔 안 넣음), PDF 다시 만듦, 최종보고 반영, 문서 폴더 다시 복사. 생략: 문서만(Codex 검토 없음). 검증팀.md에 재검증2 요청.
 
 결과물 3종: docs/실행방법.md · docs/매뉴얼.md + docs/매뉴얼.pdf · docs/progress/최종보고.md (복사본: 문서\이음랩\blog-writer\, 12/04 23:35 다시 복사)
 
