@@ -27,7 +27,7 @@ from pathlib import Path
 import config
 import store
 
-SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}|\bsk-[A-Za-z0-9]{20,}|NAVER_CLIENT_SECRET\s*=\s*\S+|ANTHROPIC_API_KEY\s*=\s*\S+")
+SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}|\bsk-[A-Za-z0-9]{20,}|\bsk-proj-[A-Za-z0-9_\-]{10,}|NAVER_CLIENT_SECRET\s*=\s*\S+|ANTHROPIC_API_KEY\s*=\s*\S+")
 REFUSE = "[승인 거부]"          # 거부 이유 앞에 붙는 표지(검증 채점용)
 DONE_MARKS = ("완료", "✅", "확인함", "성화 확인 완료", "✅ 완료")  # '성화 확인 완료' 칸이 이 값과 정확히 같을 때만
 ingest_lock = threading.Lock()
@@ -52,6 +52,12 @@ def ingested_file():
 
 def today():
     return datetime.datetime.now().strftime("%Y-%m-%d")
+
+
+def configured_secrets():
+    """.env에 넣은 키 값들(초안·메모에 섞여 올라가지 않게 비교만 함, 기록하지 않음)."""
+    keys = ("ANTHROPIC_API_KEY", "NAVER_CLIENT_SECRET", "OPENAI_API_KEY", "NAVER_CLIENT_ID")
+    return [v for v in (config.env(k) for k in keys) if len(v) >= 8]
 
 
 # ------------------------------------------------------------ git (한 곳만 거침)
@@ -87,7 +93,8 @@ def commit_push(paths, message, log=print, tries=3):
         p = Path(p)
         files = [p] if p.is_file() else (list(p.rglob("*.md")) if p.is_dir() else [])
         for f in files:
-            if SECRET_RE.search(f.read_text("utf-8", errors="replace")):
+            body = f.read_text("utf-8", errors="replace")
+            if SECRET_RE.search(body) or any(v in body for v in configured_secrets()):
                 log(f"올리지 않음: {f.name}에 키처럼 보이는 글자가 있어요(값은 기록하지 않음). 확인 후 지워 주세요.")
                 return False
     code, out = run_git("add", "--", *rel)
@@ -147,7 +154,7 @@ def parse_topic(path):
 
 
 def is_ready(topic):
-    return topic["status"].startswith("투입")
+    return topic["status"].strip() == "투입"
 
 
 def load_ingested():
@@ -327,7 +334,7 @@ def parse_approval(name):
         return None
     raw = parse_fields(f.read_text("utf-8"))
     when = raw.get("성화 승인 시각", "")
-    m = re.match(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})", when)
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*(\(성화 말[:：].*\))?\s*", when.strip())
     when_ok = ""
     if m:
         try:
@@ -335,8 +342,28 @@ def parse_approval(name):
             when_ok = m.group(1)
         except ValueError:
             pass
-    how = re.sub(r"\([^)]*\)", "", raw.get("발행 방식", "")).strip()
+    how = raw.get("발행 방식", "").replace("(첫 3편은 임시저장만 가능)", "").strip()
     return {"글": raw.get("글", ""), "상태": raw.get("상태", "").strip(), "시각": when_ok, "방식": how}
+
+
+def record_table(lines):
+    """코드 블록 밖에서 정해진 머리(날짜…성화 확인 완료)와 구분선을 가진 첫 표의 (머리 줄, 마지막 줄) 번호."""
+    fence = False
+    for i, l in enumerate(lines):
+        if l.strip().startswith("```"):
+            fence = not fence
+            continue
+        if fence or not l.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in l.strip().strip("|").split("|")]
+        nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if (cells and cells[0] == "날짜" and "성화 확인 완료" in cells and "글감 파일" in cells
+                and re.fullmatch(r"\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?", nxt)):
+            end = i + 1
+            while end + 1 < len(lines) and lines[end + 1].strip().startswith("|"):
+                end += 1
+            return i, end
+    return None
 
 
 def confirmed_count():
@@ -344,17 +371,14 @@ def confirmed_count():
     f = blog_dir() / "발행기록.md"
     if not f.exists():
         return 0
-    head, seen = None, set()
-    for line in f.read_text("utf-8").splitlines():
-        if not line.strip().startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if head is None:
-            head = cells
-            continue
-        if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
-            continue
-        row = dict(zip(head, cells))
+    lines = f.read_text("utf-8").splitlines()
+    span = record_table(lines)
+    if not span:
+        return 0
+    head = [c.strip() for c in lines[span[0]].strip().strip("|").split("|")]
+    seen = set()
+    for line in lines[span[0] + 2: span[1] + 1]:
+        row = dict(zip(head, [c.strip() for c in line.strip().strip("|").split("|")]))
         how = next((v for k, v in row.items() if k.startswith("방식")), "")
         ok = row.get("성화 확인 완료", "")
         topic = row.get("글감 파일", "")
@@ -378,7 +402,7 @@ def guard(post, mode, log=print):
         no("콘텐츠팀 글감에서 온 글이 아니라 총괄 승인 파일을 찾을 수 없어요. 글감으로 다시 만들어 주세요.")
     if not post.get("dashboard_approved") or post.get("dashboard_approved_hash") != content_hash(post):
         no("대시보드 승인이 없거나 승인 뒤 글이 바뀌었어요. 글 화면에서 다시 승인해 주세요.")
-    if post.get("ieum_uploaded_hash") == content_hash(post):
+    if content_hash(post) in set(post.get("ieum_uploaded_hashes", [])) | {post.get("ieum_uploaded_hash")}:
         no("이 글(같은 내용)은 이미 네이버에 올렸어요. 두 번 올리지 않아요.")
     if not pull():
         no("claude-settings 최신 내용을 못 받아 승인 파일을 확인할 수 없어요(인터넷 확인 후 다시).")
@@ -392,6 +416,10 @@ def guard(post, mode, log=print):
         no("승인 파일이 가리키는 글이 이 글이 아니에요.")
     if not ap["시각"]:
         no("승인 파일에 '성화 승인 시각'이 없어요.")
+    if ap["시각"] > datetime.datetime.now().strftime("%Y-%m-%d %H:%M"):
+        no("승인 파일의 '성화 승인 시각'이 지금보다 미래예요. 총괄에게 확인해 주세요.")
+    if "[직접 경험 추가" in post.get("body", ""):
+        no("본문에 '[직접 경험 추가' 자리가 남아 있어요. 채우거나 지운 뒤 다시 승인해 주세요.")
     if not post.get("ieum_exported_at") or post.get("ieum_export_hash") != content_hash(post):
         no("총괄에게 보낸 초안과 지금 글이 달라요. 바뀐 초안이 다시 승인돼야 해요.")
     if post.get("ieum_sync") != "완료":
@@ -427,12 +455,15 @@ def record(post, mode, url, log=print):
     try:
         f = blog_dir() / "발행기록.md"
         text = f.read_text("utf-8") if f.exists() else ""
-        if "| 날짜 |" not in text:
-            text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + RECORD_HEAD
+        lines = text.splitlines()
+        if not record_table(lines):
+            lines += ([""] if text.strip() else []) + RECORD_HEAD.rstrip("\n").split("\n")
         how = "발행" if mode == "publish" else "임시저장"
         title = " ".join(post.get("title", "").split()).replace("|", "／")
         row = f"| {today()} | {title} | {post['ieum_topic']}.md | {how} | {url or ''} |  |  |"
-        f.write_text(text.rstrip("\n") + "\n" + row + "\n", "utf-8")
+        end = record_table(lines)[1]
+        lines.insert(end + 1, row)  # 표 바로 뒤(표 아래 설명이 있어도 표 안에)
+        f.write_text("\n".join(lines) + "\n", "utf-8")
         ok = commit_push([f], f"콘텐츠팀 발행기록: {post.get('title', '')}", log)
         post["ieum_record_sync"] = "완료" if ok else "실패"
         return ok
