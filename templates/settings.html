@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block body %}
+<p><a href="/">← 대시보드</a></p>
+{% if result %}<div class="{{ 'flash' if result[0]=='ok' else 'warn' }}" style="font-size:17px;padding:16px">{{result[1]}}
+ {% if result[0]=='ok' %}<br><br><a class="btn" href="/">블로그 글 쓰러 가기 →</a>{% endif %}</div>{% endif %}
+<div class="card">
+ <h2>⚙ 설정</h2>
+ <form method="post">
+  <div style="background:#f3fbf6;border:2px solid #03c75a;border-radius:10px;padding:18px">
+   <h3 style="margin-top:0">🔑 Claude API 키 넣기</h3>
+   {% if cur.ANTHROPIC_API_KEY %}<p>✅ 저장된 키: <code>{{cur.ANTHROPIC_API_KEY}}</code> <span class="sub">(바꿀 때만 새로 붙여넣기)</span></p>{% endif %}
+   <ol style="line-height:2">
+    <li><a href="https://platform.claude.com/settings/keys" target="_blank"><b>여기를 눌러 키 발급 화면 열기</b></a> → <b>Create Key</b> → 이름 아무거나 → 나온 키 옆 <b>복사</b> 버튼</li>
+    <li>아래 칸을 클릭하고 <b>Ctrl + V</b> (붙여넣기)</li>
+    <li>초록색 <b>[저장]</b> 버튼 누르기</li>
+   </ol>
+   <input type="text" name="ANTHROPIC_API_KEY" placeholder="여기에 붙여넣기 (sk-ant-...)" autocomplete="off" style="font-size:18px;padding:14px" autofocus>
+   <br><br><button class="btn" style="font-size:18px;padding:12px 30px">저장</button>
+   <p class="sub">키 발급 후 Billing(결제) 메뉴에서 크레딧을 충전해야 글 작성이 됩니다 (처음엔 5~10달러면 충분).</p>
+  </div>
+  <details style="margin-top:16px"><summary><b>블로그 정보 · 추가 설정 (선택)</b></summary>
+  <h3>2. 블로그 정보</h3>
+  <label class="sub">네이버 블로그 ID</label><input type="text" name="NAVER_BLOG_ID" value="{{cur.NAVER_BLOG_ID}}">
+  <br><br><label class="sub">블로그 콘셉트 (AI가 글 방향과 주제를 정할 때 참고)</label>
+  <input type="text" name="BLOG_CONCEPT" value="{{cur.BLOG_CONCEPT}}">
+  <br><br><label class="sub">관심 분야 (쉼표로 구분)</label><input type="text" name="BLOG_NICHES" value="{{cur.BLOG_NICHES}}">
+
+  <h3>3. 선택 항목</h3>
+  <label class="sub">네이버 검색 API Client ID (developers.naver.com, 무료)</label><input type="text" name="NAVER_CLIENT_ID" value="{{cur.NAVER_CLIENT_ID}}">
+  <br><br><label class="sub">네이버 검색 API Client Secret {% if cur.NAVER_CLIENT_SECRET %}(저장됨: {{cur.NAVER_CLIENT_SECRET}}){% endif %}</label><input type="text" name="NAVER_CLIENT_SECRET" autocomplete="off">
+  <br><br><label class="sub">OpenAI API 키 (GPT 이미지 생성용) {% if cur.OPENAI_API_KEY %}(저장됨: {{cur.OPENAI_API_KEY}}){% endif %}</label><input type="text" name="OPENAI_API_KEY" placeholder="sk-..." autocomplete="off">
+  <br><br><button class="btn">저장</button>
+  </details>
+ </form>
+</div>
+<div class="card">
+ <h2>📁 프로그램 폴더</h2>
+ <p><code>{{folder}}</code></p>
+ <form method="post" action="/open-folder"><button class="btn gray">폴더 열기</button></form>
+ <p class="sub">설정은 이 폴더의 <code>.env</code> 파일에 저장됩니다. 업데이트할 때 새 zip을 이 폴더에 풀어 덮어쓰면 됩니다.</p>
+</div>
+{% endblock %}

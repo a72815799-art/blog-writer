@@ -1,0 +1,33 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>블로그 오토파일럿</title>
+{% if busy %}<meta http-equiv="refresh" content="8">{% endif %}
+<style>
+:root{--g:#03c75a;--bg:#f5f6f8;--line:#e3e5e8;--txt:#222;--sub:#777}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:var(--bg);color:var(--txt)}
+header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;gap:16px;align-items:center}
+header a{color:inherit;text-decoration:none}header b{color:var(--g)}
+main{max-width:1150px;margin:20px auto;padding:0 16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:15px}
+.btn{background:var(--g);color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;font-size:14px;text-decoration:none;display:inline-block;white-space:nowrap}
+.btn.gray{background:#8a8f98}.btn.red{background:#e5484d}.btn.out{background:#fff;color:var(--g);border:1px solid var(--g)}
+input[type=text],textarea{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;font:inherit}
+textarea{font-family:Consolas,monospace;font-size:13px;line-height:1.6}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.badge{font-size:12px;padding:2px 8px;border-radius:10px;background:#eef;white-space:nowrap}
+.s-draft{background:#fff4d6}.s-published{background:#dcf7e6}.s-failed{background:#fde2e2}.s-generating,.s-publishing{background:#e3ecff}
+.flash{background:#e9f9ef;border:1px solid #b8ebc9;padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.warn{background:#fff6e0;border:1px solid #f3d58b;padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.sub{color:var(--sub);font-size:13px}.row{display:flex;gap:16px}.row>*{flex:1}
+.stats{display:flex;gap:12px}.stat{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px}.stat b{font-size:24px;display:block}
+.preview{line-height:1.8;font-size:15px}.preview img.pv{max-width:100%;border-radius:6px}
+.preview table{border:1px solid var(--line)}.preview blockquote{border-left:4px solid var(--g);margin:0;padding:4px 14px;background:#f3fbf6}
+.ph{background:#f0f0f0;border:2px dashed #ccc;padding:24px;text-align:center;color:#888;border-radius:6px}
+@media(max-width:800px){.row{flex-direction:column}}
+</style></head><body>
+<header><a href="/"><b>●</b> 블로그 오토파일럿</a><span class="sub">blog.naver.com/{{BLOG_ID}}</span><span class="sub" style="margin-left:auto">버전 1.5</span><a href="/settings" class="btn out">⚙ 설정</a></header>
+<main>
+{% with m = get_flashed_messages() %}{% for x in m %}<div class="flash">{{x}}</div>{% endfor %}{% endwith %}
+{% if not key_ok and request.path != '/settings' %}<div class="warn">⚠️ Claude API 키가 아직 등록되지 않았습니다. <a href="/settings"><b>[⚙ 설정]에서 키 붙여넣기 →</b></a></div>{% endif %}
+{% block body %}{% endblock %}
+</main></body></html>

@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% block body %}
+<div class="stats">
+  <div class="stat"><span class="sub">발행한 글</span><b>{{stats.total}}</b></div>
+  <div class="stat"><span class="sub">최근 7일 발행</span><b>{{stats.week}}</b><span class="sub">권장: 주 5~7개</span></div>
+  <div class="stat"><span class="sub">검토 대기</span><b>{{stats.pending}}</b></div>
+  <div class="stat"><span class="sub">자동 초안</span><b style="font-size:16px">{{ '켜짐' if auto else '꺼짐' }}</b><span class="sub">.env AUTO_DRAFT</span></div>
+</div><br>
+
+<div class="card">
+  <h2>✍️ 새 글 만들기</h2>
+  <form method="post" action="/generate" class="row" style="align-items:stretch">
+    <div style="flex:3"><input type="text" name="topic" placeholder="주제 또는 키워드 (예: 2026 기초연금 수급자격 총정리)" required></div>
+    <div style="flex:2"><input type="text" name="angle" placeholder="(선택) 글 방향: 예) 60대 부모님께 설명하듯"></div>
+    <div style="flex:0 0 auto"><button class="btn" style="height:100%">AI 초안 작성</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <h2>🔥 오늘의 추천 주제 <span class="sub">{{t.updated}}</span></h2>
+    <form method="post" action="/topics/refresh"><button class="btn out" {{'disabled' if topics_busy}}>{{ '수집 중…' if topics_busy else '이슈 수집 + 주제 추천' }}</button></form>
+  </div>
+  {% for e in t.errors %}<div class="warn">{{e}}</div>{% endfor %}
+  {% if t.topics %}
+  <table><tr><th>적합도</th><th>제목 아이디어</th><th>추천 이유</th><th></th></tr>
+  {% for x in t.topics %}<tr>
+    <td>{{x.fit_score}}/10 {% if x.evergreen %}<span class="badge">에버그린</span>{% else %}<span class="badge" style="background:#ffe7d6">이슈</span>{% endif %}</td>
+    <td><b>{{x.title_idea}}</b><br><span class="sub">키워드: {{x.keyword}}</span></td>
+    <td class="sub">{{x.reason}}</td>
+    <td><form method="post" action="/generate"><input type="hidden" name="topic" value="{{x.keyword}} - {{x.title_idea}}"><button class="btn">초안 작성</button></form></td>
+  </tr>{% endfor %}</table>
+  {% elif not topics_busy %}<p class="sub">버튼을 눌러 오늘 이슈를 수집하세요.</p>{% endif %}
+  {% if t.candidates %}<details><summary class="sub">수집된 원본 이슈 {{t.candidates|length}}개 보기</summary>
+    <ul class="sub">{% for c in t.candidates %}<li>[{{c.source}}] {{c.keyword}} {{c.traffic}} — {{ c.news|join(' / ') }}</li>{% endfor %}</ul></details>{% endif %}
+</div>
+
+<div class="card">
+  <h2>📋 글 목록</h2>
+  <table><tr><th>상태</th><th>제목</th><th>생성</th><th></th></tr>
+  {% for p in posts %}<tr>
+    <td><span class="badge s-{{p.status}}">{{STATUSES[p.status]}}</span></td>
+    <td><a href="/post/{{p.id}}">{{p.title or p.topic}}</a>{% if p.url %}<br><a class="sub" href="{{p.url}}" target="_blank">{{p.url}}</a>{% endif %}
+        <br><span class="sub">{{ p.log[-1] if p.log }}</span></td>
+    <td class="sub">{{p.created}}</td>
+    <td style="white-space:nowrap">{% if p.status == 'failed' and not p.body %}<form method="post" action="/post/{{p.id}}/retry" style="display:inline"><button class="btn">다시 작성</button></form>
+        <form method="post" action="/post/{{p.id}}/delete" style="display:inline"><button class="btn gray">삭제</button></form>
+        {% else %}<a class="btn out" href="/post/{{p.id}}">열기</a>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="4" class="sub">아직 글이 없습니다.</td></tr>{% endfor %}</table>
+</div>
+{% endblock %}
