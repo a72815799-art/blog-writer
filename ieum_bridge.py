@@ -376,12 +376,14 @@ def parse_approval(name):
     if not folder.is_dir() or fname not in {p.name for p in folder.iterdir() if p.is_file()}:
         return None
     f = folder / fname
-    text = visible_text(f.read_text("utf-8"))
+    original = f.read_text("utf-8")
+    text = visible_text(original)
     raw = parse_fields(text)
-    status_lines = [l.lstrip(" 	") for l in text.splitlines() if re.match(r"^\s*-\s*상태\s*[:：]", l)]  # 앞 들여쓰기만 허용, 줄 끝 공백도 거부
+    status_lines = [l.lstrip(" \t") for l in text.split("\n") if re.match(r"^\s*-\s*상태\s*[:：]", l)]  # 앞 들여쓰기만 허용, 줄 끝 공백도 거부
+    original_lines = {l.lstrip(" \t") for l in original.split("\n")}  # 주석을 지우기 전 원문 줄(줄 중간 주석·보이지 않는 문자 거부)
     if len(status_lines) != 1:
         raw["상태"] = "상태 칸이 하나가 아님"
-    elif status_lines[0] != APPROVED_LINE:
+    elif status_lines[0] != APPROVED_LINE or APPROVED_LINE not in original_lines:
         # 띄어쓰기·붙여쓰기·전각 콜론 등 정해진 글자와 다르면 거부
         raw["상태"] = f"정해진 글자 '{APPROVED_LINE}'와 다름: {status_lines[0]}"
     when = raw.get("성화 승인 시각", "")

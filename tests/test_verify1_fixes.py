@@ -39,7 +39,10 @@ def test_exact_status_line_passes(sandbox, status_line):
     assert sandbox.approve(post)["status"] == "saved"
 
 
-@pytest.mark.parametrize("status_line", ["- 상태: 승인 ", "- 상태: 승인	"])
+@pytest.mark.parametrize("status_line", [
+    "- 상태: 승인 ", "- 상태: 승인\t", "- 상태: 승인\x0b", "- 상태: 승인\x0c",  # 줄 끝 공백·보이지 않는 문자
+    "- 상<!-- 주석 -->태: 승인", "- 상태: 승<!-- -->인",                       # 줄 중간 주석
+])
 def test_trailing_space_status_line_refused(sandbox, status_line):
     post = sandbox.draft()
     _write(sandbox, status_line)
