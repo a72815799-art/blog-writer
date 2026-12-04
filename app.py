@@ -6,7 +6,6 @@ import markdown as md
 import store, trends, images
 import ieum_bridge
 import os, platform, subprocess
-from pathlib import Path
 import config
 from config import DATA, IMAGES_DIR, BASE, AUTO_DRAFT, AUTO_DRAFT_HOUR, AUTO_DRAFT_COUNT
 
@@ -123,9 +122,9 @@ def job_publish(pid, mode):
 def job_naver(kind):
     """네이버 로그인·연결 테스트. 부르는 쪽(naver 라우트)이 publish_lock을 잡아 두고, 여기서 끝날 때 푼다.
     발행·임시저장과 같은 잠금을 써서 크롬(같은 로그인 폴더)이 한 번에 하나만 열린다."""
-    import publisher
     say = lambda m: state.update(naver_msg=m)
     try:
+        import publisher
         if kind == "login":
             ok = publisher.login(log=say)
             state["naver_msg"] = "네이버 로그인 완료 ✅" if ok else "로그인이 확인되지 않았습니다. 다시 시도해 주세요."
@@ -207,7 +206,11 @@ def naver(kind):
     # 발행·임시저장·다른 네이버 작업이 돌고 있으면 무시(크롬 하나만). 잠금은 job_naver가 끝날 때 푼다.
     if kind in ("login", "test") and publish_lock.acquire(blocking=False):
         state.update(naver_busy=True, naver_msg="크롬 창을 여는 중…", naver_result=None)
-        bg(job_naver, kind)
+        try:
+            bg(job_naver, kind)
+        except Exception as e:  # 작업을 시작하지 못하면 잠금을 바로 푼다
+            state.update(naver_busy=False, naver_msg=f"오류: {e}")
+            publish_lock.release()
     return redirect(url_for("settings") + "#naver")
 
 

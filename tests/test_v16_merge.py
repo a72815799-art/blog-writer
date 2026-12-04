@@ -303,3 +303,89 @@ def test_settings_refreshes_only_while_naver_job_is_pending(v16, monkeypatch):
     done = v16.client.get("/settings").get_data(as_text=True)
     assert "점검 완료" in done
     assert not refresh.search(done)
+
+
+# ---- Codex 코드 검토 1회차(blog-writer-2) 지적 반영 (Claude 작성)
+def test_login_button_relogs_when_cookie_stale(v16, monkeypatch):
+    """쿠키는 남았지만 네이버가 로그인 화면으로 보내면 옛 쿠키를 지우고 새 로그인을 기다린다."""
+    naver = v16.naver
+    naver.logged_in = True
+    real_goto = naver.page.goto
+    cleared = []
+
+    def goto(url, **kwargs):
+        real_goto("https://nid.naver.com/nidlogin.login" if "postwrite" in url else url, **kwargs)
+
+    monkeypatch.setattr(naver.page, "goto", goto)
+    real_open = naver.open_browser
+
+    def open_browser(p):
+        ctx = real_open(p)
+        def clear():
+            cleared.append(1)
+            naver.logged_in = False
+        ctx.clear_cookies = clear
+        return ctx
+
+    monkeypatch.setattr(v16.publisher, "_browser", open_browser)
+
+    def sleep(seconds):  # 로그인 화면이 열린 뒤 성화가 로그인했다고 흉내
+        if seconds == 1 and cleared:
+            naver.logged_in = True
+
+    monkeypatch.setattr(v16.publisher.time, "sleep", sleep)
+    assert v16.publisher.login(log=Mock()) is True
+    assert cleared == [1]
+    assert naver.login_pages >= 1
+
+
+def test_route_releases_lock_when_job_cannot_start(v16, monkeypatch):
+    def broken_bg(fn, *args):
+        raise RuntimeError("스레드 시작 실패")
+
+    monkeypatch.setattr(v16.app, "bg", broken_bg)
+    assert v16.client.post("/naver/test").status_code == 302
+    assert not v16.app.publish_lock.locked()
+    assert v16.app.state["naver_busy"] is False
+    assert "스레드 시작 실패" in v16.app.state["naver_msg"]
+
+
+def test_failed_check_does_not_serve_previous_capture(v16, monkeypatch):
+    v16.app.DIAG_SHOT.write_bytes(b"old screenshot")
+    v16.naver.logged_in = False
+    monkeypatch.setattr(v16.publisher.time, "sleep", lambda s: None)
+    jobs = []
+    monkeypatch.setattr(v16.app, "bg", lambda fn, *args: jobs.append((fn, args)))
+    v16.client.post("/naver/test")
+    [(job, args)] = jobs
+    job(*args)
+    assert not v16.app.DIAG_SHOT.exists()
+    html = v16.client.get("/settings").get_data(as_text=True)
+    assert "/naver/shot?" not in html
+    assert "로그인이 되지 않았습니다" in html
+    assert v16.client.get("/naver/shot").status_code == 404
+
+
+def test_settings_shows_five_result_rows(v16, monkeypatch):
+    monkeypatch.setattr(v16.naver.page, "screenshot", lambda **k: None, raising=False)
+    v16.client.post("/naver/test")
+    html = v16.client.get("/settings").get_data(as_text=True)
+    for label in ("제목 입력칸", "본문 입력칸", "사진 버튼", "발행 버튼", "임시저장 버튼"):
+        assert label in html
+    assert "모두 정상입니다" in html
+
+
+def test_browser_closed_during_check_is_reported_and_unlocked(v16, monkeypatch):
+    def closed(page):
+        raise RuntimeError("Target page, context or browser has been closed")
+
+    monkeypatch.setattr(v16.publisher, "_editor", closed)
+    shot = Mock()
+    monkeypatch.setattr(v16.naver.page, "screenshot", shot, raising=False)
+    v16.client.post("/naver/test")
+    assert not v16.app.publish_lock.locked()
+    html = v16.client.get("/settings").get_data(as_text=True)
+    assert "has been closed" in html
+    shot.assert_not_called()
+    v16.client.post("/naver/test")  # 다시 누르면 다시 됨
+    assert not v16.app.publish_lock.locked()

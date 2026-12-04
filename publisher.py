@@ -85,6 +85,10 @@ def login(log=print):
     with sync_playwright() as p:
         ctx = _browser(p)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        if _logged_in(ctx):  # 쿠키가 남아 있어도 실제로 로그인돼 있는지 글쓰기 주소로 확인
+            page.goto(f"https://blog.naver.com/{blog_id()}/postwrite", wait_until="domcontentloaded")
+            if "nidlogin" in page.url:  # 로그인이 풀렸으면 옛 쿠키를 지우고 새로 로그인을 기다림
+                ctx.clear_cookies()
         ok = _wait_login(ctx, page, log)
         ctx.close()
         return ok
@@ -131,7 +135,7 @@ def diagnose(shot_path, log=print):
             result["error"] = str(e)
         finally:
             result["url"] = page.url
-            if result["editor"]:  # 글쓰기 화면이 열렸을 때만 캡처(로그인 화면은 찍지 않음)
+            if result["editor"] and "nidlogin" not in page.url:  # 글쓰기 화면일 때만 캡처(로그인 화면은 찍지 않음)
                 try:
                     page.screenshot(path=str(shot_path))
                 except Exception:
