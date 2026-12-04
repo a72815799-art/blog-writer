@@ -3,3 +3,10 @@ venv/
 __pycache__/
 data/
 *.zip
+
+# 이음랩
+.codex-runs/
+.codex-working
+.env.*
+!.env.example
+.pytest_cache/

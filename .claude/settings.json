@@ -1,0 +1,1 @@
+{ "permissions": { "allow": ["Bash(gh pr merge:*)", "Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(gh pr checks:*)", "Bash(gh repo create:*)"] } }
