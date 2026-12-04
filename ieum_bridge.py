@@ -13,6 +13,7 @@ claude-settings 저장소의 `이음랩/블로그/` 폴더와 blog-writer를 잇
 바꿔 끼우는 자리(테스트·검증용): 설정 폴더는 환경변수 IEUM_SETTINGS_DIR(쓸 때마다 읽음),
 git 호출은 run_git 하나만 거친다(GIT_RUNNER를 바꿔 끼우면 됨).
 """
+import collections
 import datetime
 import hashlib
 import json
@@ -87,11 +88,18 @@ def new_lines(f):
     """올라갈 파일에서 이번에 새로 들어가는 줄만(이미 올라가 있는 남의 줄은 검사하지 않음)."""
     text = f.read_text("utf-8", errors="replace")
     rel = str(Path(f).relative_to(settings_dir())).replace("\\", "/")
-    code, old = run_git("show", f"HEAD:{rel}")
+    # 원격(이미 올라가 있는 것) 기준 — 아직 안 올린 로컬 커밋의 줄도 검사 대상이 된다
+    code, old = run_git("show", f"@{{u}}:{rel}")
     if code != 0 or not old:
         return text
-    have = set(old.splitlines())
-    return "\n".join(l for l in text.splitlines() if l not in have)
+    have = collections.Counter(old.splitlines())
+    out = []
+    for l in text.splitlines():  # 같은 줄을 한 번 더 넣은 것도 새 줄로 본다
+        if have[l] > 0:
+            have[l] -= 1
+        else:
+            out.append(l)
+    return "\n".join(out)
 
 
 def commit_push(paths, message, log=print, tries=3):
@@ -155,12 +163,15 @@ def visible_text(text):
 
 def parse_fields(text):
     """'- 이름: 값' 줄들을 읽는다. 이름 뒤 괄호 설명은 무시. 값이 다음 줄로 이어지면 붙인다."""
-    out, last = {}, None
+    out, last, base = {}, None, None
     for line in text.splitlines():
-        if last and line.startswith(("  ", "\t")) and line.strip():  # 들여쓴 줄(하위 목록 포함)은 앞 항목에 이어 붙임
-            out[last] = (out[last] + "\n" + line.strip()).strip()
+        indent = len(line) - len(line.lstrip(" \t"))
+        m = re.match(r"^\s*-\s*([^:：(]+?)\s*(\([^)]*\))?\s*[:：]\s*(.*)$", line)
+        if m and base is None:
+            base = indent  # 첫 항목의 들여쓰기가 기준
+        if last and line.strip() and base is not None and indent > base:
+            out[last] = (out[last] + "\n" + line.strip()).strip()  # 기준보다 깊은 줄은 앞 항목에 이어 붙임
             continue
-        m = re.match(r"^-\s*([^:：(]+?)\s*(\([^)]*\))?\s*[:：]\s*(.*)$", line)
         if m:
             last = m.group(1).strip()
             out[last] = m.group(3).strip()

@@ -238,7 +238,7 @@ def test_existing_memo_line_from_other_team_does_not_block(sandbox):
     rel = "전달메모/총괄.md"
     real = sandbox.bridge.GIT_RUNNER
     def git(args, cwd):
-        if args[:1] == ["show"] and args[1] == f"HEAD:{rel}":
+        if args[:1] == ["show"] and args[1] == f"@{{u}}:{rel}":
             return 0, old  # 이미 올라가 있는 남의 줄
         return real(args, cwd)
     sandbox.bridge.GIT_RUNNER = git
@@ -251,3 +251,47 @@ def test_indented_sub_items_kept_in_prompt(sandbox):
     t = sandbox.bridge.parse_topic(sandbox.blog / "글감" / "paper-map.md")
     assert "1단계: 반으로 접기" in t["must"] and "2단계: 모서리 접기" in t["must"]
     assert t["avoid"] == "실제 내담자 이야기"
+
+
+# ---- Codex 5회차(검증팀 관찰 수정분) 지적 반영 (Claude 작성)
+def _remote_memo(sandbox, text):
+    real = sandbox.bridge.GIT_RUNNER
+    def git(args, cwd):
+        if args[:1] == ["show"] and args[1] == "@{u}:전달메모/총괄.md":
+            return 0, text
+        return real(args, cwd)
+    sandbox.bridge.GIT_RUNNER = git
+
+
+def test_unpushed_local_secret_line_still_blocked(sandbox):
+    remote = sandbox.memo.read_text("utf-8")
+    sandbox.memo.write_text(remote + "\nNID_AUT=fakecookievalue\n", encoding="utf-8")  # 로컬에만 있음
+    _remote_memo(sandbox, remote)
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "실패"
+    assert not any(args[0] == "push" for args, _ in sandbox.git.calls)
+
+
+def test_duplicate_of_existing_secret_line_blocked(sandbox):
+    line = "NID_SES=fakecookievalue"
+    remote = sandbox.memo.read_text("utf-8") + "\n" + line + "\n"
+    sandbox.memo.write_text(remote + line + "\n", encoding="utf-8")
+    _remote_memo(sandbox, remote)
+    post = sandbox.draft()
+    assert post["ieum_sync"] == "실패"
+
+
+def test_indented_top_level_fields_still_read(sandbox):
+    sandbox.topic(status="투입", fields="  - 독자: 색종이 초보자\n  - 넣지 말 것: 실제 내담자 이야기")
+    p = sandbox.blog / "글감" / "paper-map.md"
+    p.write_text(p.read_text("utf-8").replace("- 상태: 투입", "  - 상태: 투입"), encoding="utf-8")
+    t = sandbox.bridge.parse_topic(p)
+    assert t["status"] == "투입" and t["avoid"] == "실제 내담자 이야기" and t["reader"] == "색종이 초보자"
+
+
+def test_indented_approval_file_read(sandbox):
+    post = sandbox.draft()
+    (sandbox.blog / "승인" / "paper-map.md").write_text(
+        " - 글: 이음랩/블로그/초안/paper-map.md\n - 상태: 승인\n - 성화 승인 시각: 2026-12-04 10:01\n - 발행 방식: 임시저장\n",
+        encoding="utf-8")
+    assert sandbox.approve(post)["status"] == "saved"
