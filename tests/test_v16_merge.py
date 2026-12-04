@@ -459,3 +459,31 @@ def test_disabled_button_looks_disabled_and_folder_note_is_safe(v16):
     assert ".btn:disabled{opacity" in html                 # 관찰 3
     assert "최신 판" in html and "승인 없이는 올리지 않음" in html   # 관찰 4
     assert "새 zip을 이 폴더에 풀어 덮어쓰면 됩니다" not in html
+
+
+def test_check_interrupted_after_some_items_is_not_green(v16, monkeypatch):
+    """Codex 3회차: 몇 항목 ✅ 뒤 점검이 중단되면 '모두 정상'(초록)이 나오면 안 됨."""
+    calls = []
+
+    def first_then_closed(selector, **kwargs):
+        calls.append(selector)
+        if len(calls) > 1:
+            raise RuntimeError("Target page, context or browser has been closed")
+        return SimpleNamespace(click=lambda: None)
+
+    monkeypatch.setattr(v16.naver.page, "wait_for_selector", first_then_closed)
+    monkeypatch.setattr(v16.naver.page, "screenshot", lambda **k: None, raising=False)
+    v16.client.post("/naver/test")
+    html = v16.client.get("/settings").get_data(as_text=True)
+    assert "모두 정상입니다" not in html
+    assert "점검 끝 — ❌ 항목이 있어요" in html
+
+
+def test_postwrite_url_case_does_not_flip_login(v16, monkeypatch):
+    naver = v16.naver
+    real_goto = naver.page.goto
+    monkeypatch.setattr(naver.page, "goto",
+                        lambda url, **k: real_goto(url.replace("postwrite", "PostWriteForm.naver"), **k))
+    monkeypatch.setattr(v16.publisher, "_editor", lambda page: (_ for _ in ()).throw(RuntimeError("에디터 없음")))
+    r = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=Mock())
+    assert r["login"] is True
