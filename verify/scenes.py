@@ -210,15 +210,32 @@ def run():
 
 # ------------------------------------------------------------------ 관찰(합격 기준에 직접 없는 엉뚱한 사용)
 def O1_memo_keylike():
-    """여러 팀이 함께 쓰는 총괄.md에 '키 이름 = 안내 글'이 있으면 초안 올리기가 막히는지."""
+    """여러 팀이 함께 쓰는 총괄.md에 '키 이름 = 안내 글'이 있으면 초안 올리기가 막히는지.
+    2차(12/04): 현실처럼 그 줄은 다른 팀이 이미 원격에 올려 둔 상태로 둔다."""
     with Sandbox() as sb:
         sb.memo.write_text(sb.memo.read_text("utf-8") + "\n## 가상팀 안내\nANTHROPIC_API_KEY = (설정 화면에서 넣으세요)\n", "utf-8")
+        sb._git_local("commit", "-q", "-am", "가상팀 안내(이미 올라간 남의 줄)")
+        sb._git_local("push", "-q")
         p = sb.post(sb.make_draft()["id"])
         blocked = p.get("ieum_sync") != "완료"
         again = sb.m.bridge.sync(log=lambda m: None)
         return {"id": "O1", "ok": not blocked,
-                "detail": f"총괄.md에 다른 팀이 쓴 'ANTHROPIC_API_KEY = (안내 글)' 한 줄 → 초안 올리기 "
+                "detail": f"총괄.md에 다른 팀이 이미 올린 'ANTHROPIC_API_KEY = (안내 글)' 한 줄 → 초안 올리기 "
                           f"{'막힘(ieum_sync=' + str(p.get('ieum_sync')) + '), sync도 ' + ('성공' if again else '실패') if blocked else '정상'}",
+                "counts": None}
+
+
+def O1b_own_keylike_still_blocked():
+    """반대 확인: 이번에 새로 올라가는 우리 초안 본문에 키 모양이 있으면 여전히 막혀야 한다(O1 고침이 안전장치를 약하게 하지 않았는지)."""
+    art = fakes.make_article()
+    art["body"] += "\n\nANTHROPIC_API_KEY=sk-ant-" + "FAKEVERIFYONLY" * 3 + "\n"
+    with Sandbox(article=art) as sb:
+        p = sb.post(sb.make_draft()["id"])
+        blocked = p.get("ieum_sync") != "완료"
+        remote_has = "FAKEVERIFYONLY" in sb._git_local("--git-dir", str(sb.remote), "log", "-p", "--all")
+        ok = blocked and not remote_has
+        return {"id": "O1b", "ok": ok,
+                "detail": f"초안 본문에 가짜 키 모양 → 올리기 {'막힘' if blocked else '통과(문제)'}, 원격에 {'들어감(문제)' if remote_has else '안 들어감'}",
                 "counts": None}
 
 
@@ -235,7 +252,7 @@ def O2_nested_bullets():
                 "detail": f"들여쓴 '- 1단계: …' 줄 → 작성기 프롬프트에서 빠진 것 {miss or '없음'}", "counts": None}
 
 
-OBS = [O1_memo_keylike, O2_nested_bullets]
+OBS = [O1_memo_keylike, O1b_own_keylike_still_blocked, O2_nested_bullets]
 
 
 def run_obs():

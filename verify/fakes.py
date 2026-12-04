@@ -219,7 +219,7 @@ class FakeGit:
                 if self.push_failures > 0:
                     self.push_failures -= 1
                     return 1, "가짜: 원격 연결 끊김"
-                return 0, ""
+                # 성공이면 임시 폴더 안의 bare 원격으로 진짜 push(네트워크 0) — @{u}가 현실처럼 따라온다
             r = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=60)
             return r.returncode, (r.stdout + r.stderr).strip()

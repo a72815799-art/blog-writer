@@ -101,6 +101,12 @@ class Sandbox:
         self._git_local("config", "core.quotepath", "false")
         self._git_local("add", "-A")
         self._git_local("commit", "-q", "-m", "가짜 claude-settings 처음")
+        # 2차(12/04): 진짜 claude-settings처럼 원격(upstream)을 둔다 — 임시 폴더 안의 bare 저장소(네트워크 0).
+        # 제품의 키 검사가 '@{u}에 이미 올라간 줄은 빼고' 보므로, 원격이 없으면 현실과 다르게 동작한다.
+        self.remote = self.tmp / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.remote)], capture_output=True)
+        self._git_local("remote", "add", "origin", str(self.remote))
+        self._git_local("push", "-q", "-u", "origin", "HEAD")
 
         self.naver = fakes.FakeNaver(m.publisher, self.save_available, self.launch_delay)
         self.claude = fakes.FakeClaude(self.article, self.ai_mode)
