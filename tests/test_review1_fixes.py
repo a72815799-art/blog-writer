@@ -295,3 +295,33 @@ def test_indented_approval_file_read(sandbox):
         " - 글: 이음랩/블로그/초안/paper-map.md\n - 상태: 승인\n - 성화 승인 시각: 2026-12-04 10:01\n - 발행 방식: 임시저장\n",
         encoding="utf-8")
     assert sandbox.approve(post)["status"] == "saved"
+
+
+# ---- Codex 6회차 지적 반영 (Claude 작성)
+def test_mixed_one_space_indent_fields(sandbox):
+    post = sandbox.draft()
+    (sandbox.blog / "승인" / "paper-map.md").write_text(
+        "- 글: 이음랩/블로그/초안/paper-map.md\n - 상태: 승인\n- 성화 승인 시각: 2026-12-04 10:01\n - 발행 방식: 임시저장\n",
+        encoding="utf-8")
+    assert sandbox.approve(post)["status"] == "saved"
+
+
+def test_unpushed_commit_checked_with_real_git(tmp_path, monkeypatch):
+    import subprocess, ieum_bridge as b
+    def g(*a, cwd):
+        subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+    remote, work = tmp_path / "remote.git", tmp_path / "work"
+    g("init", "-q", "--bare", str(remote), cwd=tmp_path)
+    g("clone", "-q", str(remote), str(work), cwd=tmp_path)
+    for k, v in (("user.email", "t@example.invalid"), ("user.name", "t")):
+        g("config", k, v, cwd=work)
+    memo = work / "전달메모" / "총괄.md"
+    memo.parent.mkdir()
+    memo.write_text("# 메모\n---\n", encoding="utf-8")
+    g("add", "-A", cwd=work); g("commit", "-qm", "init", cwd=work); g("push", "-q", "-u", "origin", "HEAD", cwd=work)
+    memo.write_text("# 메모\n---\nNID_AUT=fakecookievalue\n", encoding="utf-8")
+    g("commit", "-qam", "로컬에만", cwd=work)  # HEAD에는 있고 원격에는 없음
+    monkeypatch.setenv("IEUM_SETTINGS_DIR", str(work))
+    monkeypatch.setattr(b, "GIT_RUNNER", b._default_git)
+    assert "NID_AUT=fakecookievalue" in b.new_lines(memo)
+    assert b.commit_push([memo], "x", log=lambda m: None) is False

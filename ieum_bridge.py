@@ -169,14 +169,14 @@ def parse_fields(text):
         m = re.match(r"^\s*-\s*([^:：(]+?)\s*(\([^)]*\))?\s*[:：]\s*(.*)$", line)
         if m and base is None:
             base = indent  # 첫 항목의 들여쓰기가 기준
-        if last and line.strip() and base is not None and indent > base:
+        if last and line.strip() and base is not None and indent >= base + 2:  # 목록 내용 시작 열(기호 "- " 뒤)보다 깊어야 하위 항목
             out[last] = (out[last] + "\n" + line.strip()).strip()  # 기준보다 깊은 줄은 앞 항목에 이어 붙임
             continue
         if m:
             last = m.group(1).strip()
             out[last] = m.group(3).strip()
         elif line.startswith("#"):
-            last = None
+            last, base = None, None
     return out
 
 
