@@ -387,5 +387,43 @@ def test_browser_closed_during_check_is_reported_and_unlocked(v16, monkeypatch):
     html = v16.client.get("/settings").get_data(as_text=True)
     assert "has been closed" in html
     shot.assert_not_called()
+    monkeypatch.setattr(v16.publisher, "_editor", lambda page: page)  # 크롬을 다시 열면 정상
     v16.client.post("/naver/test")  # 다시 누르면 다시 됨
     assert not v16.app.publish_lock.locked()
+    html = v16.client.get("/settings").get_data(as_text=True)
+    assert "모두 정상입니다" in html and "임시저장 버튼" in html
+
+
+def test_import_failure_in_job_releases_lock(v16, monkeypatch):
+    import builtins
+    real_import = builtins.__import__
+
+    def failing_import(name, *args, **kwargs):
+        if name == "publisher":
+            raise ImportError("publisher 불러오기 실패")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", failing_import)
+    v16.client.post("/naver/test")
+    assert not v16.app.publish_lock.locked()
+    assert v16.app.state["naver_busy"] is False
+    assert "publisher 불러오기 실패" in v16.app.state["naver_msg"]
+    monkeypatch.setattr(builtins, "__import__", real_import)
+    monkeypatch.setattr(v16.naver.page, "screenshot", lambda **k: None, raising=False)
+    v16.client.post("/naver/test")
+    assert v16.app.state["naver_msg"] == "점검 완료"
+
+
+def test_no_capture_when_page_turns_to_login_during_check(v16, monkeypatch):
+    naver = v16.naver
+    shot = Mock()
+    monkeypatch.setattr(naver.page, "screenshot", shot, raising=False)
+
+    def finds_then_logged_out(selector, **kwargs):
+        naver.page.url = "https://nid.naver.com/nidlogin.login"
+        return SimpleNamespace(click=lambda: None)
+
+    monkeypatch.setattr(naver.page, "wait_for_selector", finds_then_logged_out)
+    result = v16.publisher.diagnose(v16.app.DIAG_SHOT, log=Mock())
+    assert result["editor"] is True
+    shot.assert_not_called()
