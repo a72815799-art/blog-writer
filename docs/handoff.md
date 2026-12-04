@@ -1,6 +1,6 @@
 # 블로그 콘텐츠팀 연결 인계 메모
 
-결과물 3종: docs/실행방법.md · docs/매뉴얼.md + docs/매뉴얼.pdf · docs/progress/최종보고.md (복사본: 문서\이음랩log-writer\)
+결과물 3종: docs/실행방법.md · docs/매뉴얼.md + docs/매뉴얼.pdf · docs/progress/최종보고.md (복사본: 문서\이음랩\blog-writer\)
 
 ## 2026-12-04 19:00
 - 지금 무엇: blog-writer-1 — 구현·테스트 65개·Codex 코드 검토 4회(제자리 반복으로 멈춤)·결과물 3종 끝. 검증팀이 verify 브랜치에서 검증 프로그램 1차 실행 중
