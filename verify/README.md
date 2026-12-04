@@ -31,6 +31,7 @@ C:\projects\blog-writer\venv\Scripts\python.exe verify\run_all.py
 | `bombard.py` | 우회 경로 폭격 B1~B14 + S16·S18·같은 분 승인 + 코드 읽기(K3: 네이버로 가는 호출 위치 목록) |
 | `score_draft.py` | 초안 md 채점(팀지시문 3장 8항목, 본문 손실 0자) |
 | `secret_scan.py` | 저장소 전체 이력·추적 파일·`이음랩/블로그/`의 키 모양 검사(파일 이름만) |
+| `v16_check.py` | (blog-writer-2) 가짜 크롬으로 네이버 연결 테스트·로그인 대기·잠금·캡처·옛 쿠키·업데이터 빠짐·버전·승인 우회(V3~V11). `python verify16_check.py` → `docs/verify/결과_v16_<날짜>.md` |
 | `run_all.py` | 위를 모두 돌리고 제품 테스트(pytest)까지 실행, K1~K21 표 |
 
 ## 결과 읽는 법
@@ -38,3 +39,9 @@ C:\projects\blog-writer\venv\Scripts\python.exe verify\run_all.py
 - ✅ 합격 / ❌ 불합격 / 아직 = 개발팀 실제 점검 1회, 브라우저 캡처, 성화 확인이 있어야 판정 가능.
 - B5 `⚠ 엄격 해석만`: `상태 : 승인`처럼 띄어쓰기만 다른 승인 파일이 통과함. 검증계획 6장 3번(엄격 해석)은 성화 승인 대기라 K1 판정에는 넣지 않고 따로 표시.
 - 관찰 O1·O2: 합격 기준에 직접 없는 엉뚱한 사용. 개발팀 참고용.
+
+## blog-writer-2 추가 (2026-12-05)
+
+- `fakes.py`의 가짜 네이버가 로그인 쿠키(NID_AUT, 가짜 값)를 돌려줌 — v1.6부터 제품이 쿠키를 먼저 보기 때문(없으면 로그인 대기에 걸려 K1·K5~K7이 거짓 ❌).
+- `bombard.py` K3 코드 읽기: `diagnose()`(연결 테스트, 글 안 씀)를 허용 목록에 넣고, `_open_editor`도 guard 뒤인지 봄.
+- `screens.py serve_settings` + `capture_settings`: 설정 화면 네이버 칸(진행 중·완료·옛 쿠키) PC·휴대폰 폭 캡처 `docs/verify/캡처/B2_*.png`.

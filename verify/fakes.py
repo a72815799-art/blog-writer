@@ -193,7 +193,11 @@ class _Ctx:
         return self.pages[0]
 
     def cookies(self):
-        return []
+        # v1.6(blog-writer-2)부터 제품이 로그인 쿠키(NID_AUT)를 먼저 본다 — 로그인돼 있는 크롬 흉내(가짜 값)
+        return [{"name": "NID_AUT", "value": "fake-cookie"}]
+
+    def clear_cookies(self):
+        pass
 
     def close(self):
         pass

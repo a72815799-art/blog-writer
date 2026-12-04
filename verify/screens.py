@@ -61,5 +61,63 @@ def capture():
     print(json.dumps(sorted(x.name for x in OUT.glob("*.png")), ensure_ascii=False))
 
 
+# ------------------------------------------------------------------ blog-writer-2: 설정 화면(네이버 연결)
+PORT2 = 5072
+PNG1 = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                     "1f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5d1b4e30000000049454e44ae426082")
+
+
+def serve_settings():
+    """설정 화면을 가짜 상태로 띄운다. /__verify/<상태>로 진행 중·완료·실패(옛 쿠키) 상태를 바꾼다(검증용 주소, 제품 코드 아님)."""
+    from verify.v16_check import box
+    with box() as sb:
+        app, m = sb.m.app.app, sb.m.app
+        ok_items = [{"label": l, "key": k, "ok": True} for k, l in sb.m.publisher.CHECKS]
+        states = {
+            "idle": dict(naver_busy=False, naver_msg="", naver_result=None),
+            "busy": dict(naver_busy=True, naver_msg="열린 크롬 창에서 네이버에 로그인해 주세요 ('로그인 상태 유지' 체크 권장). 최대 5분 기다립니다.", naver_result=None),
+            "done": dict(naver_busy=False, naver_msg="점검 완료", naver_result={"login": True, "editor": True, "items": ok_items, "url": "", "error": ""}),
+            "stale": dict(naver_busy=False, naver_msg="점검 완료", naver_result={"login": True, "editor": False, "items": [], "url": "",
+                          "error": "네이버 로그인이 필요합니다. [⚙ 설정] → [네이버 로그인]으로 다시 로그인해 주세요."}),
+        }
+
+        def set_state(name):
+            m.state.update(states[name])
+            shot = sb.data / "naver_check.png"
+            if name == "done":
+                shot.write_bytes(PNG1)
+            else:
+                shot.unlink(missing_ok=True)
+            return "ok"
+        app.add_url_rule("/__verify/<name>", "verify_state", set_state)
+        app.config["TESTING"] = False
+        print(f"설정 화면: http://127.0.0.1:{PORT2}/settings  (끄려면 Ctrl+C)", flush=True)
+        app.run(host="127.0.0.1", port=PORT2, debug=False, use_reloader=False)
+
+
+def capture_settings():
+    import json
+    import urllib.request
+    from playwright.sync_api import sync_playwright
+    OUT.mkdir(parents=True, exist_ok=True)
+    base = f"http://127.0.0.1:{PORT2}"
+    over = {}
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        for width, tag in ((1280, "PC"), (375, "휴대폰")):
+            pg = br.new_page(viewport={"width": width, "height": 900})
+            for name in ("busy", "done", "stale"):
+                urllib.request.urlopen(f"{base}/__verify/{name}").read()
+                pg.goto(f"{base}/settings?v={name}{width}#naver")
+                pg.wait_for_timeout(300)
+                over[f"{name}_{tag}"] = pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                pg.locator("#naver").screenshot(path=str(OUT / f"B2_설정_네이버_{name}_{tag}.png"))
+            pg.close()
+        br.close()
+    urllib.request.urlopen(f"{base}/__verify/idle").read()
+    print("가로 넘침(px, 0이면 정상):", json.dumps(over, ensure_ascii=False))
+
+
 if __name__ == "__main__":
-    {"serve": serve, "capture": capture}[sys.argv[1] if len(sys.argv) > 1 else "serve"]()
+    {"serve": serve, "capture": capture, "serve_settings": serve_settings,
+     "capture_settings": capture_settings}[sys.argv[1] if len(sys.argv) > 1 else "serve"]()

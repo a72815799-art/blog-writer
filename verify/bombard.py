@@ -370,16 +370,20 @@ def code_paths():
                     if isinstance(sub, ast.Call):
                         fn = sub.func
                         name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
-                        if name in ("publish", "sync_playwright", "_browser", "job_publish", "launch_persistent_context"):
+                        if name in ("publish", "sync_playwright", "_browser", "job_publish", "launch_persistent_context",
+                                    "_open_editor"):
                             found.append(f"{f.name}:{sub.lineno} {node.name}() → {name}")
     src = (ROOT / "publisher.py").read_text("utf-8")
     pub = re.search(r"def publish\(.*?(?=\ndef |\nif __name__)", src, re.S).group(0)
-    g, s = pub.find("ieum_bridge.guard("), pub.find("sync_playwright()")
-    if not (0 < g < s):
-        bad.append("publisher.publish 안에서 guard가 브라우저 열기보다 먼저가 아님")
+    g, s, e = pub.find("ieum_bridge.guard("), pub.find("sync_playwright()"), pub.find("_open_editor(")
+    if not (0 < g < s) or not (0 < g < e):
+        bad.append("publisher.publish 안에서 guard가 브라우저 열기·로그인 대기보다 먼저가 아님")
     for line in found:
-        if "→ sync_playwright" in line and not re.search(r"\b(publish|login)\(\)", line):
+        # blog-writer-2: diagnose(연결 테스트)는 글을 쓰지 않는 길 — 글을 안 쓰는지는 v16_check V4에서 따로 셈
+        if "→ sync_playwright" in line and not re.search(r"\b(publish|login|diagnose)\(\)", line):
             bad.append("예상 밖 브라우저 열기: " + line)
+        if line.endswith("→ _open_editor") and not re.search(r"\b(publish|diagnose)\(\)", line):
+            bad.append("예상 밖 글쓰기 화면 열기: " + line)
         if line.endswith("→ publish") and "job_publish()" not in line:
             bad.append("job_publish 말고 publish를 부르는 곳: " + line)
         if line.endswith("→ job_publish") and "post_approve()" not in line:
