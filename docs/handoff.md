@@ -1,4 +1,5 @@
 # 블로그 콘텐츠팀 연결 인계 메모
+작업 중: 개발실-blog-writer 2026-12-04 14:26 (검증 불합격 K1·K21 고치는 중)
 
 결과물 3종: docs/실행방법.md · docs/매뉴얼.md + docs/매뉴얼.pdf · docs/progress/최종보고.md (복사본: 문서\이음랩\blog-writer\)
 
