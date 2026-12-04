@@ -4,6 +4,7 @@ from flask import Flask, render_template, request, redirect, url_for, send_from_
 from markupsafe import Markup
 import markdown as md
 import store, trends, images
+import ieum_bridge
 import os, platform, subprocess
 import config
 from config import DATA, IMAGES_DIR, BASE, AUTO_DRAFT, AUTO_DRAFT_HOUR, AUTO_DRAFT_COUNT
@@ -54,15 +55,18 @@ def job_generate(pid, angle=""):
             pass
         notes = writer.research(post["topic"], news)
         store.log(post, "본문 작성 중")
-        data = writer.write_post(post["topic"], notes, angle)
+        data = writer.write_post(post["topic"], notes, angle or post.get("ieum_angle", ""))
         post.update({k: data[k] for k in ("title", "summary", "body", "tags", "sources")})
         post["images"] = [dict(im, file="") for im in data["images"]]
         post["notes"] = notes
         post["status"] = "draft"
+        ieum_bridge.on_edit(post)
         store.log(post, "초안 완성 - 검토해 주세요")
     except Exception as e:
         post["status"] = "failed"
         store.log(post, f"작성 실패: {e}")
+        return
+    ieum_bridge.on_draft(post, lambda m: store.log(post, m))
 
 
 def job_revise(pid, instruction):
@@ -76,29 +80,41 @@ def job_revise(pid, instruction):
         files = {im["marker"]: im.get("file", "") for im in post["images"]}
         post.update({k: data[k] for k in ("title", "summary", "body", "tags")})
         post["images"] = [dict(im, file=files.get(im["marker"], "")) for im in data["images"]]
+        ieum_bridge.on_edit(post)
         store.log(post, "수정 완료")
     except Exception as e:
         store.log(post, f"수정 실패: {e}")
-    post["status"] = prev if prev != "generating" else "draft"
+    post["status"] = prev if prev not in ("generating", "approved", "publishing") else "draft"
     store.save(post)
+    ieum_bridge.on_draft(post, lambda m: store.log(post, m))
 
 
 def job_publish(pid, mode):
     import publisher
     with publish_lock:
         post = store.get(pid)
+        if not post or post["status"] != "approved":
+            return  # 두 번 눌렀거나 이미 처리됨
         post["status"] = "publishing"
+        post["ieum_mode"] = ""
         store.save(post)
         try:
             url = publisher.publish(post, mode=mode, log=lambda m: store.log(post, m))
-            post["status"] = "published" if mode == "publish" else "approved"
+            used = post.get("ieum_mode") or "draft"
+            post["status"] = "published" if used == "publish" else "saved"
             post["url"] = url
             post["published"] = store.now()
-            store.log(post, f"완료 {url}")
+            post["ieum_uploaded_hash"] = ieum_bridge.content_hash(post)
+            store.log(post, f"완료 ({'발행' if used == 'publish' else '네이버 임시저장'}) {url}")
+            ieum_bridge.record(post, used, url, lambda m: store.log(post, m))
         except Exception as e:
-            post["status"] = "failed"
-            store.log(post, f"발행 실패: {e}")
+            post["status"] = "draft" if isinstance(e, ieum_bridge.Refused) else "failed"
+            store.log(post, f"발행 안 됨: {e}")
             traceback.print_exc()
+        finally:
+            post["dashboard_approved"] = ""
+            post["dashboard_approved_hash"] = ""
+            store.save(post)
 
 
 def auto_draft_loop():
@@ -196,6 +212,20 @@ def topics_refresh():
     return redirect(url_for("index"))
 
 
+@app.post("/ieum/ingest")
+def ieum_ingest():
+    if ieum_bridge.ingest_lock.locked():
+        flash("이미 글감에서 초안을 만드는 중이에요.")
+        return redirect(url_for("index"))
+    new = ieum_bridge.list_new_topics()
+    if not new:
+        flash("새로 '상태: 투입'인 글감이 없어요(최신 내용을 받은 뒤 다시 보려면 잠시 뒤 다시 눌러 주세요).")
+    else:
+        flash(f"글감 {len(new)}개로 초안 작성을 시작했습니다. 한 편에 2~4분 걸립니다.")
+    bg(ieum_bridge.ingest, job_generate)
+    return redirect(url_for("index"))
+
+
 @app.post("/generate")
 def generate():
     topic = request.form.get("topic", "").strip()
@@ -227,9 +257,11 @@ def post_save(pid):
     have = {im["marker"] for im in post["images"]}
     for m in sorted(markers - have):
         post["images"].append({"marker": m, "alt": "", "prompt": "", "file": ""})
-    if post["status"] == "failed" and post["body"]:
+    if post["status"] in ("failed", "approved", "saved") and post["body"]:
         post["status"] = "draft"
+    ieum_bridge.on_edit(post)
     store.save(post)
+    ieum_bridge.on_draft(post, lambda m: store.log(post, m))
     flash("저장했습니다.")
     return redirect(url_for("post_view", pid=pid))
 
@@ -264,7 +296,9 @@ def post_image(pid, marker):
             im["file"] = images.generate(im["prompt"])
         elif action == "remove":
             im["file"] = ""
+        ieum_bridge.on_edit(post)
         store.save(post)
+        ieum_bridge.on_draft(post, lambda m: store.log(post, m))
         flash(f"이미지 {marker} 처리 완료")
     except Exception as e:
         flash(f"이미지 오류: {e}")
@@ -278,9 +312,16 @@ def post_approve(pid):
     if publisher.unfilled_placeholders(post):
         flash("'[직접 경험 추가 …]' 자리를 채우거나 지운 뒤 승인해 주세요.")
         return redirect(url_for("post_view", pid=pid))
-    mode = request.form.get("mode", "publish")
+    if post["status"] not in ("draft", "saved", "failed") or not post.get("body"):
+        flash("지금 상태에서는 승인할 수 없어요(작성 중·발행 중이거나 이미 승인됨).")
+        return redirect(url_for("post_view", pid=pid))
+    mode = request.form.get("mode", "draft")
+    if mode not in ("draft", "publish"):
+        mode = "draft"
     post["status"] = "approved"
-    store.log(post, f"승인됨 ({'바로 발행' if mode == 'publish' else '네이버 임시저장'})")
+    post["dashboard_approved"] = store.now()
+    post["dashboard_approved_hash"] = ieum_bridge.content_hash(post)
+    store.log(post, f"대시보드 승인 ({'바로 발행 요청' if mode == 'publish' else '네이버 임시저장'}) — 총괄 승인 파일 확인 뒤 진행")
     bg(job_publish, pid, mode)
     flash("승인 완료. 크롬 창이 열리며 자동 입력이 진행됩니다. 창을 건드리지 마세요.")
     return redirect(url_for("post_view", pid=pid))
@@ -289,7 +330,10 @@ def post_approve(pid):
 @app.post("/post/<pid>/retry")
 def post_retry(pid):
     post = store.get(pid)
+    if post["status"] in ("generating", "publishing"):
+        return redirect(url_for("index"))
     post["status"] = "generating"
+    ieum_bridge.on_edit(post)
     store.log(post, "다시 작성")
     bg(job_generate, pid)
     return redirect(url_for("index"))
