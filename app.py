@@ -131,11 +131,11 @@ def job_naver(kind):
         else:
             DIAG_SHOT.unlink(missing_ok=True)  # 이전 캡처는 지운다(새 점검 결과만 보이게)
             r = publisher.diagnose(DIAG_SHOT, log=say)
-            state["naver_result"] = r
             all_ok = bool(not r.get("error") and r.get("login") and r.get("editor")
                           and len(r.get("items", [])) == len(publisher.CHECKS) and all(i["ok"] for i in r["items"]))
             r["all_ok"] = all_ok  # 위 안내와 아래 '모두 정상' 문구가 같은 판정을 쓴다
-            state["naver_msg"] = "점검 완료" if all_ok else "점검 끝 — ❌ 항목이 있어요(아래 표 확인)"
+            state.update(naver_result=r,
+                         naver_msg="점검 완료" if all_ok else "점검 끝 — ❌ 항목이 있어요(아래 표 확인)")
     except Exception as e:
         state["naver_msg"] = f"오류: {e}"
     finally:

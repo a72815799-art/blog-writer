@@ -474,6 +474,8 @@ def test_check_interrupted_after_some_items_is_not_green(v16, monkeypatch):
     monkeypatch.setattr(v16.naver.page, "wait_for_selector", first_then_closed)
     monkeypatch.setattr(v16.naver.page, "screenshot", lambda **k: None, raising=False)
     v16.client.post("/naver/test")
+    items = v16.app.state["naver_result"]["items"]
+    assert [i["ok"] for i in items] == [True]  # 첫 항목만 ✅로 기록된 뒤 중단
     html = v16.client.get("/settings").get_data(as_text=True)
     assert "모두 정상입니다" not in html
     assert "점검 끝 — ❌ 항목이 있어요" in html
